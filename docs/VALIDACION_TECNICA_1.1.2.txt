@@ -1,0 +1,67 @@
+INVISIBLE PARTNER OS — INFORME DE VALIDACIÓN TÉCNICA
+Versión oficial: 1.1.2
+Fecha: 7 de diciembre de 2026
+Estado: validación técnica completada con riesgos residuales documentados
+
+1. ALCANCE
+Este paquete conserva la versión oficial 1.1.2 y las dependencias seleccionadas para la actualización.
+No incluye cambios de funcionalidades, cambios de esquema ni modificaciones a las 12 migraciones.
+No se ha realizado despliegue, publicación ni conexión nueva con GitHub o Cloudflare.
+
+2. VERSIONES PRINCIPALES
+- React Router DOM: 7.18.7
+- Vitest: 5.1.2
+- Vite: 8.4.1
+- @vitejs/plugin-react: 6.3.1
+- vite-plugin-pwa: 2.0.0
+- Workbox: 7.4.1
+
+3. RESULTADOS DE VALIDACIÓN
+- npm ci: correcto; instalación reproducible desde package-lock.json.
+- npm run typecheck: correcto; TypeScript sin errores.
+- npm test: 3 archivos de prueba aprobados; 19 pruebas aprobadas.
+- npm run build: correcto; compilación Vite completada.
+- PWA: generación de Service Worker confirmada con Workbox (generateSW).
+- E2E: 2 de 2 pruebas aprobadas en Chromium.
+  * La pantalla de acceso o advertencia de configuración se muestra correctamente.
+  * La ruta protegida /ventas redirige a /login cuando no existe sesión.
+  Para la prueba E2E se utilizaron valores ficticios de entorno; no se conectó a Supabase.
+- npm audit --omit=dev: 0 vulnerabilidades.
+- npm audit completo: 4 vulnerabilidades moderadas en dependencias de herramientas de desarrollo.
+
+4. RIESGO RESIDUAL DE DEPENDENCIAS
+npm audit identifica avisos moderados en glob y minimatch, incorporados mediante
+workbox-build dentro de vite-plugin-pwa. La recomendación automática de npm requiere
+npm audit fix --force y degradaría vite-plugin-pwa a 1.1.0, lo cual no se aplicó.
+Se conserva vite-plugin-pwa 2.0.0 y Workbox 7.4.1 para mantener la compatibilidad
+de la PWA validada. Estas alertas no aparecen en la auditoría de dependencias de
+producción (npm audit --omit=dev), que reportó cero vulnerabilidades.
+Este riesgo debe revisarse cuando exista una actualización compatible. No debe
+interpretarse como ausencia total de vulnerabilidades en el árbol de desarrollo.
+
+5. OBSERVACIONES DE COMPILACIÓN
+La compilación finalizó correctamente. Vite emitió una advertencia de tamaño
+para un chunk JavaScript superior a 500 kB. No impidió la compilación ni la
+generación de la PWA. La división adicional de código queda como optimización
+posterior, no como cambio funcional de esta actualización.
+
+6. LÍMITES DE ESTA VALIDACIÓN
+- No se validó un inicio de sesión real contra el proyecto Supabase.
+- No se ejecutaron pruebas contra servicios remotos ni migraciones.
+- No se desplegó ninguna Edge Function ni se publicó la aplicación.
+- La prueba E2E de rutas valida el comportamiento sin sesión usando configuración
+  ficticia, no la totalidad de los flujos de autenticación/MFA.
+- Las 12 migraciones se conservan sin modificaciones.
+
+7. CONTENIDO DEL PAQUETE
+Se excluyen node_modules, dist (artefactos regenerables), archivos .env reales,
+metadatos temporales locales de Supabase y resultados temporales de Playwright.
+Se conserva package-lock.json para instalación reproducible.
+No se han incluido claves ni credenciales.
+
+8. CONCLUSIÓN
+Los cuatro puntos técnicos previstos (React Router, Vitest, Vite/PWA/Workbox y
+validación integral) cuentan con las comprobaciones descritas en este informe.
+La versión 1.1.2 queda empaquetada como entrega validada para continuar con la
+fase separada de preparación de despliegue. Este paquete no representa una
+publicación ni autoriza despliegue automático.

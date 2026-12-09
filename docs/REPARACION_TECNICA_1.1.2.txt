@@ -1,0 +1,37 @@
+INVISIBLE PARTNER OS 1.1.2
+REPARACION TECNICA - CONFIGURACION TYPESCRIPT Y ACCESO
+
+CAMBIOS INCLUIDOS
+1. tsconfig.app.json
+   - Se configura el alias TypeScript @/* hacia src/*.
+   - Se conserva strict=true y la compilacion sin emitir archivos.
+   - Se incluyen los archivos de la aplicacion.
+
+2. src/vite-env.d.ts (nuevo)
+   - Declara los tipos de Vite (import.meta.env).
+   - Declara los tipos del cliente de vite-plugin-pwa (virtual:pwa-register).
+
+3. tsconfig.node.json
+   - Conserva la comprobacion estricta de las configuraciones de Node/Vite.
+   - Incluye vite.config.ts, tailwind.config.ts y playwright.config.ts.
+
+4. src/features/auth/LoginPage.tsx
+   - Se conserva el inicio de sesion y la recuperacion de contrasena.
+   - Se oculta el acceso visual al registro.
+   - No se elimina supabase.auth.signUp de la arquitectura ni se cambia la configuracion de Auth en Supabase.
+
+NO MODIFICADO
+- Version de producto: 1.1.2.
+- package.json y package-lock.json.
+- Migraciones SQL, funciones Edge y configuracion remota de Supabase.
+- Credenciales y variables locales del usuario.
+
+SEGURIDAD DEL PAQUETE
+- No se incluye .env ni ningun archivo de credenciales locales.
+- Se conservan .env.example y supabase/.env.local.example.
+- No se incluyen node_modules, dist, .git ni reportes locales generados.
+
+VALIDACION
+- Se verifico que los archivos JSON de configuracion sean validos y que las rutas de alias correspondan a src.
+- No fue posible ejecutar npm ci/build/tests en el entorno de preparacion porque no se pudo descargar una dependencia del registro npm.
+- Por tanto, esta entrega corrige la causa estructural identificada, pero la compilacion final debe confirmarse en el equipo de desarrollo con las dependencias instaladas.

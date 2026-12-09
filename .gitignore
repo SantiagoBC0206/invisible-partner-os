@@ -1,0 +1,50 @@
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-ssr/
+coverage/
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Supabase local configuration and credentials
+supabase/.temp/
+supabase/.branches/
+supabase/.env.local
+supabase/.env.*.local
+!supabase/.env.local.example
+
+# Wrangler local configuration
+.wrangler/
+
+# Local development secrets
+.dev.vars
+.dev.vars.*
+
+# Test output
+playwright-report/
+test-results/
+
+# Agent local data
+agent/backups/
+agent/.venv/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# TypeScript build cache
+*.tsbuildinfo
+
+# Local audit report
+npm-audit-report.json
+
+# Local package backups
+package.json.backup-*
+package-lock.json.backup-*
+package-lock.pre-rebuild-*.json

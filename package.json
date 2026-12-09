@@ -1,0 +1,55 @@
+{
+  "name": "invisible-partner-os",
+  "private": true,
+  "version": "1.1.2",
+  "description": "INVISIBLE PARTNER OS — Digital Business & Partnership Management Platform",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b",
+    "test": "vitest run src",
+    "test:watch": "vitest",
+    "e2e": "playwright test",
+    "db:start": "npx supabase start",
+    "db:push": "npx supabase db push --remote",
+    "db:types": "npx supabase gen types typescript --local > src/types/database.generated.ts",
+    "functions:serve": "npx supabase functions serve --env-file supabase/.env.local",
+    "functions:deploy": "npx supabase functions deploy",
+    "db:install-sql": "node scripts/build-install-sql.mjs",
+    "deploy:supabase": "bash scripts/deploy-supabase.sh",
+    "deploy:pages": "bash scripts/deploy-cloudflare.sh"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.4",
+    "@tanstack/react-query": "^5.56.2",
+    "clsx": "^2.1.1",
+    "idb": "^8.0.0",
+    "lucide-react": "^0.441.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "7.18.7",
+    "recharts": "^2.12.7",
+    "tailwind-merge": "^2.5.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.47.2",
+    "@types/node": "^22.5.5",
+    "@types/react": "^18.3.5",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.47",
+    "tailwindcss": "^3.4.13",
+    "typescript": "^5.6.2",
+    "vite": "8.4.1",
+    "vite-plugin-pwa": "2.0.0",
+    "vitest": "5.1.2",
+    "wrangler": "4.171.1"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261203.1": true
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "supabase_url": "https://YOUR-PROJECT.supabase.co",
+  "supabase_anon_key": "YOUR-ANON-KEY",
+  "email": "backup@yourdomain.com",
+  "workspace_id": "00000000-0000-0000-0000-000000000000",
+  "output_dir": "C:\\IPO-Backups",
+  "passphrase_env": "IPO_BACKUP_PASSPHRASE",
+  "retention_days": 14,
+  "weekly_weeks": 8,
+  "monthly_months": 12
+}

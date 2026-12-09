@@ -1,0 +1,32 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-tap-highlight-color: transparent; }
+  body { @apply bg-ink-50 font-sans text-ink-900 antialiased; }
+  * { scrollbar-width: thin; scrollbar-color: #c7ccd8 transparent; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #c7ccd8; border-radius: 9999px; }
+}
+
+@layer components {
+  .input {
+    @apply w-full rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm text-ink-900 shadow-sm outline-none transition
+      placeholder:text-ink-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 disabled:bg-ink-50 disabled:text-ink-400;
+  }
+  .label { @apply mb-1 flex items-center gap-1 text-xs font-medium text-ink-600; }
+  .card { @apply rounded-xl border border-ink-200/80 bg-white shadow-card; }
+  .th { @apply whitespace-nowrap px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-ink-500; }
+  .td { @apply px-3 py-2.5 text-sm text-ink-700; }
+  .table-row { @apply border-t border-ink-100 transition hover:bg-ink-50/60; }
+  .link { @apply font-medium text-brand-700 underline-offset-2 hover:underline; }
+  .kbd { @apply rounded border border-ink-200 bg-ink-50 px-1.5 py-0.5 font-mono text-[11px] text-ink-500; }
+}
+
+@media print {
+  body { background: white !important; }
+  .no-print { display: none !important; }
+  .print-sheet { box-shadow: none !important; border: none !important; margin: 0 !important; max-width: none !important; }
+  main { padding: 0 !important; }
+}
