@@ -6,13 +6,15 @@
 - **Autorización:** RLS en PostgreSQL + `SECURITY DEFINER` para operaciones
   financieras.
 - **Roles:** `owner`, `admin`, `operator`, `viewer`.
+- **Registro:** público deshabilitado. Solo un owner/admin puede autorizar un
+  correo; el trigger `handle_new_user` rechaza altas no invitadas.
 
 | Operación | viewer | operator | admin | owner |
 |---|---:|---:|---:|---:|
 | Ver dashboard/catálogo/ventas/finanzas | ✅ | ✅ | ✅ | ✅ |
 | Crear/editar creadores, asociaciones, productos | ❌ | ✅ | ✅ | ✅ |
 | Registrar ventas, gastos, movimientos | ❌ | ✅ | ✅ | ✅ |
-| Aprobar/pagar liquidaciones | ❌ | ✅ | ✅ | ✅ |
+| Aprobar pagos y obligaciones (incluye histórico de liquidaciones) | ❌ | ✅ | ✅ | ✅ |
 | Gestionar equipo y configuración | ❌ | ❌ | ✅ | ✅ |
 | Eliminar espacio de trabajo | ❌ | ❌ | ❌ | ✅ |
 | Exportar respaldo completo | ❌ | ❌ | ✅ | ✅ |
@@ -44,12 +46,21 @@ Son `SECURITY DEFINER` para evitar recursión con `workspace_members`.
 | Secreto | Dónde vive |
 |---|---|
 | `service_role` | Solo en Edge Functions (variable de entorno) |
-| `HOTMART_CLIENT_ID/SECRET` | Supabase Secrets |
-| `HOTMART_WEBHOOK_TOKEN` | Supabase Secrets |
+| Credenciales Hotmart por conexión | Cifradas con PGP en `hotmart_connections`; se descifran solo en la Edge Function con service role |
+| Clave de proveedor de IA | Cifrada con PGP en `private.ai_credentials`; nunca se devuelve al navegador |
+| Comprobantes de gastos | Bucket privado `receipts`, con políticas por workspace |
 | Contraseña del agente | Variable de usuario de Windows |
 | Frase de cifrado | Variable de usuario de Windows (nunca en el repo) |
 
 Nunca se versiona `.env`. `.env.example` solo contiene marcadores.
+
+## Asistente de IA
+
+- Usa el cliente del usuario, por lo que RLS y roles siguen aplicando.
+- Solo prepara acciones; el usuario debe confirmarlas.
+- No recibe credenciales de Hotmart ni claves de IA.
+- Registra cada ejecución en `security_events` y `assistant_actions`.
+- No ejecuta compras bursátiles reales ni transferencias.
 
 ## Webhook de Hotmart
 

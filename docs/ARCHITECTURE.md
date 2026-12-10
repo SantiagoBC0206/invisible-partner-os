@@ -55,7 +55,11 @@ register_sale()
 
 Un reembolso no borra el ingreso: crea la salida `refund` y devuelve comisiones.
 
-## Flujo de una liquidación
+## Flujo histórico de una liquidación
+
+> La sección independiente de Liquidaciones se retiró en 2.0. El motor se
+> conserva para cálculos y comprobantes históricos; la operación diaria de
+> pagos se realiza en **Pagos y obligaciones**.
 
 ```
 settlement_preview(partnership, desde, hasta)

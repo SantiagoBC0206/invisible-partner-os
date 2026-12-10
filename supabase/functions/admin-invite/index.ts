@@ -124,12 +124,40 @@ Deno.serve(async (req) => {
       );
     }
 
-    // La aceptación de invitaciones para cuentas existentes
-    // todavía no está implementada. No conceder acceso automáticamente.
-    return badRequest(
-      'Esta cuenta ya está registrada. La aceptación de invitaciones para cuentas existentes todavía no está disponible.',
-      409,
-    );
+    // La persona ya tiene cuenta: el administrador la habilita directamente
+    // en este workspace, sin crear otra cuenta ni enviar una invitación vacía.
+    const { error: memberError } = await admin
+      .from('workspace_members')
+      .insert({
+        workspace_id: workspaceId,
+        user_id: existingUserId,
+        role,
+      });
+
+    if (memberError) {
+      return badRequest(
+        'No se pudo habilitar el acceso de esta cuenta al espacio de trabajo.',
+        500,
+      );
+    }
+
+    const { error: auditError } = await admin
+      .from('security_events')
+      .insert({
+        workspace_id: workspaceId,
+        actor_id: callerId,
+        event: 'member.enable_existing',
+        severity: 'info',
+        details: { email, role },
+      });
+
+    return json({
+      ok: true,
+      user_id: existingUserId,
+      role,
+      invited: false,
+      audit_warning: Boolean(auditError),
+    });
   }
 
   const appUrl = Deno.env.get('APP_URL');

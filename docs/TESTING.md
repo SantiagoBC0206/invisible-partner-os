@@ -71,7 +71,7 @@ Cubre:
 
 No se incluyen datos reales. En un espacio vacío, usa
 **Configuración → Datos de demostración**. Carga 2 creadores, 2 asociaciones,
-4 productos, 60 ventas, 3 gastos y una liquidación pagada. El instalador
+4 productos, 60 ventas, 3 gastos y un pago histórico de demostración. El instalador
 `supabase/install.sql` incluye la función `seed_demo_data`.
 
 ## Cobertura mínima

@@ -94,6 +94,9 @@ erDiagram
 | `0007_demo.sql` | Datos de demostración |
 | `0008_funding.sql` | Hitos de fondeo Hotmart |
 | `0009_mfa.sql` | Exigencia de AAL2 para usuarios con 2FA |
+| `0010_hardening.sql` | Endurecimiento de funciones y permisos |
+| `0011_partial_refund_status.sql` | Agrega el estado `partially_refunded` al enum de ventas en una transacción aislada |
+| `0012_roadmap_v2.sql` | Acceso privado, cartera, pagos, borrado seguro, Hotmart multicuenta, asistente, branding, FX de mercado, reembolsos parciales y bucket de comprobantes |
 
 Regla: todo cambio de esquema se hace con una migración nueva; nunca se edita
 una migración ya aplicada en producción.

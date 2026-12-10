@@ -4,10 +4,21 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0b1220" />
-    <meta name="description" content="INVISIBLE PARTNER OS — Centro de control para negocios digitales basados en asociaciones con creadores." />
+    <meta name="description" content="Invisible Partner OS — Sistema operativo de socio invisible para negocios digitales, creadores, ventas, finanzas e inversiones." />
     <link rel="icon" type="image/png" href="%BASE_URL%icons/icon-192.png" />
     <link rel="apple-touch-icon" href="%BASE_URL%icons/icon-192.png" />
-    <title>INVISIBLE PARTNER OS</title>
+    <title>Invisible Partner OS</title>
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem('ipo-theme') || 'system';
+          var dark = stored === 'dark' || (stored === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.classList.toggle('dark', dark);
+          document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+          document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+        } catch (error) { /* Preferences unavailable: use the default theme. */ }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -6,7 +6,8 @@ import {
   Select, Table, Td, Th, useToast
 } from '@/components/ui';
 import { useWorkspace } from '@/features/auth/WorkspaceProvider';
-import { deleteFxRate, fetchFxRates, saveFxRate, syncTrm } from '@/lib/api';
+import { deleteFxRate, fetchFxRates, fetchFxStatus, saveFxRate, syncTrm } from '@/lib/api';
+import { makeRateLookup } from '@/lib/fx';
 import { formatDate, formatMoney, parseAmountToCents, todayISO } from '@/lib/format';
 import type { FxRate } from '@/types/models';
 
@@ -18,13 +19,20 @@ export function CurrencyPage() {
   const [syncing, setSyncing] = useState(false);
 
   const rates = useQuery({ queryKey: ['fx', workspaceId], queryFn: () => fetchFxRates(workspaceId) });
+  const status = useQuery({ queryKey: ['fx-status', workspaceId], queryFn: () => fetchFxStatus(workspaceId) });
 
   const updateTrm = async () => {
     setSyncing(true);
     try {
       const result = await syncTrm(workspaceId);
-      toast.success(`TRM actualizada: ${result.rate.toLocaleString('es-CO')} COP por USD`);
+      toast.success(
+        result.source === 'trm'
+          ? `TRM oficial ${result.rate.toLocaleString('es-CO')} COP por USD · ${result.rates.length} tasas actualizadas`
+          : `Tasa de mercado ${result.rate.toLocaleString('es-CO')} COP por USD · ${result.rates.length} tasas actualizadas`
+      );
+      if (result.warnings?.length) toast.info(result.warnings[0]);
       void queryClient.invalidateQueries({ queryKey: ['fx'] });
+      void queryClient.invalidateQueries({ queryKey: ['fx-status'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo obtener la TRM');
@@ -44,12 +52,25 @@ export function CurrencyPage() {
         actions={canWrite && (
           <>
             <Button size="sm" variant="outline" icon={<RefreshCw className="h-3.5 w-3.5" />} loading={syncing} onClick={updateTrm}>
-              Actualizar TRM
+              Actualizar ahora
             </Button>
             <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setModalOpen(true)}>Nueva tasa</Button>
           </>
         )}
       />
+
+      <div className={`mb-3 flex flex-wrap items-center gap-2 rounded-xl border px-4 py-3 text-[11px] ${
+        (status.data ?? []).some((item) => item.age_days > 7)
+          ? 'border-amber-200 bg-amber-50 text-amber-800'
+          : 'border-ink-200 bg-surface text-ink-500'
+      }`}>
+        <RefreshCw className="h-3.5 w-3.5" />
+        <span>
+          Actualización automática activa cada 15 minutos. La TRM oficial se consulta por vigencia diaria.
+          {(status.data ?? []).length > 0 && ` Última vigencia registrada: ${formatDate(status.data![0].effective_date)} (${status.data![0].source}).`}
+        </span>
+        {(status.data ?? []).some((item) => item.age_days > 7) && <span className="font-medium">Hay tasas con más de 7 días de antigüedad.</span>}
+      </div>
 
       <div className="grid gap-3 xl:grid-cols-[1.4fr_1fr]">
         <Card title="Tasas registradas" bodyClassName="p-0">
@@ -69,7 +90,7 @@ export function CurrencyPage() {
                     <Td className="text-xs">{formatDate(rate.effective_date)}</Td>
                     <Td className="font-mono text-xs">{rate.base_currency} → {rate.quote_currency}</Td>
                     <Td className="text-right font-medium tabular-nums">{rate.rate.toLocaleString('es-CO', { maximumFractionDigits: 6 })}</Td>
-                    <Td><Badge tone={rate.source === 'trm' ? 'brand' : rate.source === 'bank' ? 'info' : 'neutral'}>{rate.source}</Badge></Td>
+                    <Td><Badge tone={rate.source === 'trm' ? 'brand' : rate.source === 'market' ? 'info' : rate.source === 'bank' ? 'info' : 'neutral'}>{rate.source}</Badge></Td>
                     <Td className="text-right">
                       {canWrite && (
                         <button
@@ -124,12 +145,11 @@ function Converter({ rates }: { rates: FxRate[] }) {
   const [to, setTo] = useState(currencies.includes('COP') ? 'COP' : currencies[1] ?? 'COP');
 
   const latest = useMemo(() => {
-    const direct = rates.filter((rate) => rate.base_currency === from && rate.quote_currency === to)
-      .sort((a, b) => b.effective_date.localeCompare(a.effective_date))[0];
-    if (direct) return direct.rate;
-    const inverse = rates.filter((rate) => rate.base_currency === to && rate.quote_currency === from)
-      .sort((a, b) => b.effective_date.localeCompare(a.effective_date))[0];
-    return inverse ? 1 / inverse.rate : null;
+    const lookup = makeRateLookup(rates.map((rate) => ({
+      ...rate,
+      age_days: Math.max(0, Math.floor((Date.now() - new Date(rate.effective_date).getTime()) / 86400000))
+    })));
+    return lookup(from, to);
   }, [rates, from, to]);
 
   const cents = parseAmountToCents(amount);

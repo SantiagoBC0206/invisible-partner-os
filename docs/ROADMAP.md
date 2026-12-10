@@ -27,7 +27,7 @@ de alcance de esta entrega.
 
 | Fase | Estado | Qué se entregó |
 |---|---|---|
-| 7. Hotmart | 🟡 | Webhook idempotente con recuperación de eventos fallidos, sincronización OAuth por estados, mapeo V2 y conciliación de reembolsos parciales. Requiere credenciales y prueba en sandbox/cliente |
+| 7. Hotmart | 🟡 | Webhook idempotente, sincronización OAuth, mapeo de eventos, reintentos, historial. Requiere credenciales y verificación contra la API vigente |
 | 8. Ventas | ✅ | Historial, filtros, estados, reembolsos, contracargos, comisiones, cupones, CSV, bandeja de revisión e hitos de fondeo Hotmart |
 | 9. Centro financiero | ✅ | Ingresos, gastos, inversiones, cuentas multidivisa, transferencias, cuentas por pagar |
 

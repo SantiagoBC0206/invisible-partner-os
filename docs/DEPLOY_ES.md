@@ -1,302 +1,344 @@
-# Despliegue paso a paso (Español)
+# Despliegue de Invisible Partner OS 2.0
 
-Esta guía deja **INVISIBLE PARTNER OS** funcionando en producción con cuentas
-gratuitas. Tiempo estimado: 25–40 minutos.
+Esta guía actualiza una instalación existente (1.1.x) que ya está conectada a
+GitHub y publicada en Cloudflare Pages. También sirve para una instalación nueva.
 
-## Lo que necesitas
+Al terminar tendrás:
 
-- Cuenta en **Supabase** (gratis).
-- Cuenta en **GitHub** (gratis).
-- Cuenta en **GitHub** (gratis).
-- Opcional: cuenta en **Cloudflare** (gratis) si prefieres Pages en lugar de GitHub Pages.
-- Opcional: credenciales de API de **Hotmart** (Client ID y Client Secret).
+- Base de datos con las migraciones `0011` y `0012` aplicadas.
+- Edge Functions de la versión 2.0 desplegadas.
+- Frontend reconstruido en Cloudflare Pages.
+- Acceso privado, cartera, pagos, asistente y respaldos operativos.
 
-No necesitas servidor propio ni tarjeta de crédito para empezar.
-
----
-
-## 1. Crear el proyecto en Supabase
-
-1. Entra a https://supabase.com/dashboard y pulsa **New project**.
-2. Nombre: `invisible-partner-os`.
-3. Región: la más cercana (por ejemplo `South America (São Paulo)`).
-4. Guarda la **contraseña de la base de datos** en un lugar seguro.
-5. Espera 1–2 minutos hasta que el proyecto esté listo.
-
-Anota:
-
-- **Project URL**: `https://<REF>.supabase.co`
-- **Anon public key**: la encuentras en **Project Settings → API**.
-- **Project Ref**: el identificador de la URL.
-
-> La `anon key` es pública por diseño; la seguridad real la da RLS. La
-> `service_role` **nunca** se pone en el frontend.
+> **Antes de empezar:** confirma que la app publicada sigue usando la misma URL
+> y la misma clave pública de Supabase. Si cambiaste o rotaste las claves, el
+> frontend debe reconstruirse con la clave nueva. Una clave revocada produce
+> `Invalid API key` y no es un problema de RLS ni de contraseña.
 
 ---
 
-## 2. Instalar la base de datos
+## 0. Resumen de archivos que intervienen
 
-### Opción A — SQL Editor (la más simple, sin CLI)
+| Archivo / función | Para qué sirve |
+|---|---|
+| `supabase/install-2.0.sql` | Actualiza una base 1.1.x a 2.0. **No borra datos.** |
+| `supabase/install.sql` | Instalación completa desde cero. |
+| `supabase/functions/assistant` | Asistente de IA y ejecución confirmada de acciones. |
+| `supabase/functions/backup-restore` | Restaura un respaldo en un workspace nuevo. |
+| `supabase/functions/backup-export` | Genera el export completo. |
+| `supabase/functions/hotmart-sync` | Sincroniza ventas por conexión. |
+| `supabase/functions/hotmart-webhook` | Recibe eventos de Hotmart (sin JWT). |
+| `supabase/functions/fx-rates` | TRM oficial y cotizaciones de mercado. |
+| `supabase/functions/admin-invite` | Invita o agrega usuarios autorizados. |
 
-1. En Supabase abre **SQL Editor → New query**.
-2. Abre el archivo `supabase/install.sql` del proyecto.
-3. Copia **todo** el contenido y pégalo en el editor.
-4. Pulsa **Run**. Debe terminar sin errores.
-5. Verifica en **Table Editor** que existan:
-   `workspaces`, `creators`, `partnerships`, `products`, `sales`,
-   `ledger_entries`, `settlements`, `documents`, entre otras.
+---
 
-El instalador crea esquema, RLS, motor financiero, reportes y datos de
-demostración (la función, no los datos).
+## 1. Aplicar la base de datos
 
-### Opción B — CLI
+### Caso A — ya tienes datos y la app funcionaba en 1.1.x
+
+1. Abre **Supabase → SQL Editor → New query**.
+2. Abre `supabase/install-2.0.sql` y copia **todo** el contenido.
+3. Pégalo y pulsa **Run**.
+4. Debe terminar con `Success. No rows returned`.
+
+La migración es idempotente en su mayoría, pero **ejecútala una sola vez**.
+Incluye dos transacciones separadas (0011 y 0012): si algo falla, no deja
+cambios a medias.
+
+Verifica en el SQL Editor:
+
+```sql
+select count(*) from information_schema.tables
+where table_schema = 'public'
+  and table_name in ('portfolios','portfolio_assets','portfolio_transactions',
+                     'payables','payments','assistant_threads','hotmart_connections');
+-- Debe devolver 7
+
+select * from fx_rate_status limit 5;
+```
+
+Si `portfolios` no existe, la app seguirá mostrando errores al abrir Inversiones
+y Pagos.
+
+### Caso B — base vacía o proyecto nuevo
+
+1. Abre `supabase/install.sql`.
+2. Pégalo completo en **SQL Editor** y ejecútalo.
+3. Crea el primer usuario desde la app (o desde **Authentication → Users →
+   Add user**). Ese primer usuario será owner de su workspace.
+
+> Si usas la CLI: `npx supabase link --project-ref <REF>` y
+> `npx supabase db push`.
+
+---
+
+## 2. Configurar autenticación
+
+En **Supabase → Authentication**:
+
+### 2.1. Desactivar registro público
+
+**Authentication → Providers → Email**:
+
+- Deja **Enable email provider** activo (necesario para login e invitaciones).
+- Desactiva **Allow new users to sign up**.
+
+El trigger `handle_new_user` de la migración 0012 también bloquea registros no
+invitados. La desactivación del panel es una segunda barrera.
+
+> Las invitaciones enviadas por un owner/admin con `inviteUserByEmail` siguen
+> funcionando aunque el registro público esté desactivado.
+
+### 2.2. URLs
+
+**Authentication → URL Configuration**:
+
+- **Site URL**:
+  `https://invisible-partner-os.pages.dev`
+- **Redirect URLs** (una por línea):
+  ```
+  https://invisible-partner-os.pages.dev
+  https://invisible-partner-os.pages.dev/restablecer
+  ```
+- Si tienes dominio propio, agrega también sus dos variantes.
+
+Sin estas URLs, el enlace de recuperación de contraseña abre una página de error.
+
+### 2.3. Correo
+
+Para producción configura SMTP propio en **Authentication → Emails → SMTP
+Settings** (Resend, SendGrid, Amazon SES o similar). El SMTP de prueba de
+Supabase tiene límites muy bajos y las invitaciones pueden no llegar.
+
+---
+
+## 3. Desplegar las Edge Functions
+
+Necesitas la **CLI de Supabase** y un **Personal Access Token** creado en
+https://supabase.com/dashboard/account/tokens. No pegues ese token en el chat ni
+lo guardes en el repositorio.
 
 ```bash
+cd invisible-partner-os
 npx supabase login
 npx supabase link --project-ref <PROJECT_REF>
-npx supabase db push
+npx supabase functions deploy hotmart-webhook --no-verify-jwt
+npx supabase functions deploy hotmart-sync
+npx supabase functions deploy fx-rates
+npx supabase functions deploy backup-export
+npx supabase functions deploy backup-restore
+npx supabase functions deploy admin-invite
+npx supabase functions deploy assistant
 ```
+
+Define la URL pública para que las invitaciones apunten al frontend:
+
+```bash
+npx supabase secrets set APP_URL=https://invisible-partner-os.pages.dev
+```
+
+También puedes ejecutar todo con:
+
+```bash
+SUPABASE_ACCESS_TOKEN=... SUPABASE_PROJECT_REF=... SUPABASE_DB_PASSWORD=... \
+  CONFIRM_SUPABASE_DEPLOY=DEPLOY \
+  npm run deploy:supabase
+```
+
+### 3.1. Verificar que las funciones existen
+
+En **Supabase → Edge Functions** deben aparecer las siete funciones. Si el
+asistente responde `Failed to send a request to the Edge Function`, la función
+`assistant` no está desplegada o el proyecto no tiene las migraciones 0011 y 0012.
+
+### 3.2. Secretos opcionales
+
+- **Hotmart:** ya no es obligatorio configurar credenciales globales. Cada
+  conexión se crea en **Configuración → Hotmart** y guarda sus credenciales
+  cifradas por workspace. Las variables `HOTMART_*` solo sirven para conexiones
+  antiguas con `?ws=<workspace>`.
+- **IA:** la clave del proveedor se guarda desde **Configuración → IA** y se
+  cifra en la base. No se configura como secreto de Edge Function.
 
 ---
 
-## 3. Configurar autenticación
+## 4. Publicar el frontend en Cloudflare Pages
 
-En **Authentication → URL Configuration**:
+### 4.1. Variables de entorno
 
-- **Site URL**: `https://<tu-proyecto>.pages.dev` (o tu dominio).
-- **Redirect URLs**:
-  - `https://<tu-proyecto>.pages.dev`
-  - `https://<tu-proyecto>.pages.dev/restablecer`
-  - `http://localhost:5173` (solo desarrollo)
-  - `http://localhost:5173/restablecer`
+En **Cloudflare Pages → tu proyecto → Settings → Environment variables**:
 
-En **Authentication → Providers → Email**:
+```
+VITE_SUPABASE_URL=https://suwzxbfspfjqzhwowdit.supabase.co
+VITE_SUPABASE_ANON_KEY=<clave pública vigente>
+```
 
-- Deja **Enable email provider** activo.
-- Para pruebas rápidas puedes desactivar **Confirm email**.
-- Para producción configura un SMTP propio (Resend, SendGrid, Amazon SES) en
-  **Authentication → Emails → SMTP Settings**.
+La clave pública se copia de **Supabase → Project Settings → API Keys**
+(`anon` o `sb_publishable_…`). No uses `service_role`.
+
+Si la app muestra `Invalid API key`, la clave configurada en Cloudflare no
+coincide con la vigente en Supabase. Cópiala de nuevo y vuelve a desplegar; no
+basta con cambiar el valor si el build quedó en caché.
+
+### 4.2. Build
+
+En **Settings → Build & deployments**:
+
+- Framework preset: **Vite**
+- Build command: `npm run build`
+- Build output directory: `dist`
+- Node version: **24** (o la indicada por `.nvmrc`)
+
+Cada push a `main` reconstruye el sitio. Si el repositorio tiene el código
+anterior, reemplaza el contenido con esta entrega y haz commit.
+
+### 4.3. Subida manual (alternativa)
+
+Si no quieres tocar el repositorio desde la terminal:
+
+1. Descomprime el ZIP de la entrega.
+2. En GitHub, abre el repositorio conectado a Cloudflare Pages.
+3. Reemplaza los archivos del proyecto (se puede arrastrar una carpeta completa
+   en la web de GitHub).
+4. Haz commit en `main`.
+
+No subas `node_modules/`, `dist/` ni archivos `.env`.
 
 ---
 
-## 4. Desplegar las Edge Functions
+## 5. Primer acceso y usuarios
 
-Instala la CLI si no la tienes:
+1. Abre la URL publicada.
+2. Inicia sesión con el usuario owner existente.
+3. Si la base estaba vacía, el primer registro crea el workspace.
+4. Para dar acceso a otra persona: **Configuración → Equipo → Invitar**.
+   - Si la cuenta no existe, se envía una invitación de Supabase.
+   - Si la cuenta ya existe, se habilita directamente en el workspace.
+   - El rol se asigna en el mismo paso.
 
-```bash
-npm install -g supabase
-supabase login
-supabase link --project-ref <PROJECT_REF>
-```
-
-Guarda los secretos:
-
-```bash
-supabase secrets set \
-  HOTMART_CLIENT_ID=tu_client_id \
-  HOTMART_CLIENT_SECRET=tu_client_secret \
-  HOTMART_WEBHOOK_TOKEN=una_frase_larga_y_unica \
-  APP_URL=https://<tu-proyecto>.pages.dev
-```
-
-Si aún no tienes Hotmart, puedes omitir las tres primeras y configurarlas luego.
-
-Despliega:
-
-```bash
-supabase functions deploy hotmart-webhook --no-verify-jwt
-supabase functions deploy hotmart-sync
-supabase functions deploy fx-rates
-supabase functions deploy backup-export
-supabase functions deploy admin-invite
-```
-
-> `hotmart-webhook` valida su propio token `X-HOTMART-HOTTOK`; por eso se
-> despliega sin JWT. Las demás exigen sesión de usuario.
-
-También puedes usar el script incluido:
-
-```bash
-export SUPABASE_ACCESS_TOKEN=...
-export SUPABASE_PROJECT_REF=...
-export SUPABASE_DB_PASSWORD=...
-export HOTMART_CLIENT_ID=...
-export HOTMART_CLIENT_SECRET=...
-export HOTMART_WEBHOOK_TOKEN=...
-npm run deploy:supabase
-```
+No existe registro público. Si alguien intenta crear una cuenta sin invitación,
+el trigger lo bloquea.
 
 ---
 
-## 5. Conectar Hotmart (opcional)
+## 6. Prueba de aceptación rápida (10–15 minutos)
 
-1. En Hotmart: **Herramientas → API** → crea credenciales.
-2. Configura el webhook en Hotmart con la URL:
+Haz estas pruebas en producción, en este orden:
 
-```
-https://<REF>.supabase.co/functions/v1/hotmart-webhook?ws=<WORKSPACE_UUID>
-```
+| # | Prueba | Resultado esperado |
+|---|---|---|
+| 1 | Login y logout | Entra sin errores; el logout vuelve al login |
+| 2 | Recuperar contraseña | Llega el correo y el enlace abre `/restablecer` |
+| 3 | Cambiar tema | Claro/oscuro/sistema cambia al instante y persiste al recargar |
+| 4 | Barra lateral | Se oculta, aparece al pasar por la esquina superior izquierda y se fija |
+| 5 | Crear creador, asociación y producto | Se guardan y aparecen en las listas |
+| 6 | Registrar venta manual | Se crea la venta y el asiento en el libro |
+| 7 | Crear cartera y comprar 2 acciones | Posición visible con precio manual y P&L |
+| 8 | Crear obligación y pagar parcialmente | Saldo pendiente correcto; segundo pago permitido |
+| 9 | Anular el pago | El saldo vuelve y queda auditoría |
+| 10 | Emitir documento | Numeración `IPO-…` y vista de impresión |
+| 11 | Preguntar al asistente “¿Cuánto hemos ganado este mes?” | Respuesta con datos reales |
+| 12 | Pedir “Registra un gasto de 200.000 pesos en publicidad” | Prepara la acción y pide confirmación |
+| 13 | Descargar respaldo y restaurarlo | Se crea un workspace nuevo con los datos |
+| 14 | Desconectar internet y registrar un gasto | Queda pendiente y se sincroniza al volver |
 
-3. Header: `X-HOTMART-HOTTOK: <HOTMART_WEBHOOK_TOKEN>`.
-4. El `<WORKSPACE_UUID>` aparece en **Configuración → Conexión Hotmart** dentro
-   de la app (la URL completa se puede copiar allí).
-
-Eventos recomendados: compra aprobada, completada, reembolsada, contracargo y
-cancelada. No actives “carrito abandonado”: el sistema lo ignora.
-
----
-
-## 6. Publicar el frontend
-
-### Opción A — GitHub Pages (sin Cloudflare, recomendada si ya tienes GitHub)
-
-Requisitos: repositorio **público** (GitHub Free permite Pages en repos públicos).
-
-1. Crea un repositorio público en GitHub, por ejemplo `invisible-partner-os`.
-2. Sube el proyecto:
-
-```bash
-git init
-git add .
-git commit -m "INVISIBLE PARTNER OS v1.1.2"
-git branch -M main
-git remote add origin https://github.com/<usuario>/invisible-partner-os.git
-git push -u origin main
-```
-
-3. En el repositorio: **Settings → Pages → Build and deployment → Source:
-   GitHub Actions**.
-4. En **Settings → Secrets and variables → Actions → Variables** crea:
-   - `VITE_SUPABASE_URL` = `https://<REF>.supabase.co`
-   - `VITE_SUPABASE_ANON_KEY` = tu publishable/anon key
-5. Ve a **Actions → Deploy GitHub Pages → Run workflow** (o haz un push a
-   `main`).
-6. La URL será:
-
-```
-https://<usuario>.github.io/invisible-partner-os/
-```
-
-7. En Supabase **Authentication → URL Configuration**:
-   - Site URL: `https://<usuario>.github.io/invisible-partner-os/`
-   - Redirect URL: `https://<usuario>.github.io/invisible-partner-os/restablecer`
-
-El workflow calcula automáticamente el base path con el nombre del repositorio,
-genera `404.html` para que las rutas de React funcionen al recargar y publica la
-PWA. No necesitas Cloudflare.
-
-### Opción B — GitHub + Cloudflare Pages
-
-1. Crea un repositorio vacío en GitHub, por ejemplo `invisible-partner-os`.
-2. Desde la carpeta del proyecto:
-
-```bash
-git init
-git add .
-git commit -m "INVISIBLE PARTNER OS v1.1.2"
-git branch -M main
-git remote add origin https://github.com/<usuario>/invisible-partner-os.git
-git push -u origin main
-```
-
-3. En Cloudflare: **Workers & Pages → Create → Pages → Connect to Git**.
-4. Selecciona el repositorio.
-5. Configuración de build:
-   - Framework preset: **Vite**
-   - Build command: `npm run build`
-   - Build output directory: `dist`
-   - Variable `NODE_VERSION`: `20`
-6. Variables de entorno:
-   - `VITE_SUPABASE_URL=https://<REF>.supabase.co`
-   - `VITE_SUPABASE_ANON_KEY=<anon key>`
-7. **Save and Deploy**. En 2–3 minutos tendrás una URL `*.pages.dev`.
-
-Cada push a `main` vuelve a desplegar automáticamente.
-
-### Opción C — Subida directa con Wrangler
-
-```bash
-npm ci
-npm run build
-npx wrangler pages deploy dist --project-name invisible-partner-os
-```
-
-Requiere `CLOUDFLARE_API_TOKEN` y `CLOUDFLARE_ACCOUNT_ID`. También puedes usar
-`npm run deploy:pages`.
-
-> El proyecto incluye `public/_redirects` para que las rutas de React funcionen
-> al recargar y `public/_headers` con cabeceras de seguridad.
+El detalle completo está en [`ACCEPTANCE.md`](ACCEPTANCE.md).
 
 ---
 
-## 7. Primer acceso y validación
+## 7. Problemas frecuentes
 
-1. Abre la URL de Pages.
-2. Crea tu cuenta (correo + contraseña).
-3. Se crea automáticamente **Mi negocio** con cuentas y categorías.
-4. Ve a **Configuración → Datos de demostración** y pulsa **Cargar demostración**.
-5. Revisa **Dashboard**, **Ventas**, **Finanzas** y **Liquidaciones**.
-6. Cuando termines, crea un espacio nuevo o elimina los registros demo (el
-   cargador solo funciona en espacios vacíos).
+### `Invalid API key`
 
-### Cargar la TRM
+- La clave pública del build no es la vigente en Supabase.
+- Revisa **Project Settings → API Keys**, copia la clave pública y actualiza la
+  variable de Cloudflare Pages.
+- Fuerza un nuevo deployment (no solo “Retry deployment”: cambia una variable o
+  haz un commit vacío).
 
-Antes de registrar ventas en USD con base COP:
+### `404 PGRST205` en `portfolios` o `payables`
 
-1. **Divisas → Actualizar TRM**.
-2. Verifica que aparezca `USD → COP`.
+- Las migraciones `0011` y `0012` no están aplicadas. Ejecuta `supabase/install-2.0.sql`.
 
-Si falta una tasa, el motor bloquea la operación con un mensaje claro. Es
-intencional: nunca inventa conversiones.
+### `new row violates row-level security policy`
+
+- El usuario no tiene rol owner/admin/operator para esa operación.
+- Revisa **Configuración → Equipo**.
+- Si ocurre al crear el primer workspace, la base no estaba vacía y el registro
+  público está bloqueado: invita al usuario desde una cuenta owner.
+
+### El asistente no responde
+
+- Verifica que `assistant` esté desplegada.
+- Sin clave de IA, el asistente sigue respondiendo consultas deterministas y
+  preparando acciones; el LLM solo mejora preguntas abiertas.
+- Si la función devuelve 401, la sesión expiró: vuelve a iniciar sesión.
+
+### El webhook de Hotmart devuelve 401
+
+- El header `X-HOTMART-HOTTOK` debe coincidir exactamente con el token de esa
+  conexión.
+- La URL debe incluir `?connection=<UUID>`; no la de un workspace antiguo.
+
+### La PWA muestra una versión vieja
+
+- Cierra todas las pestañas, vuelve a abrir y espera la actualización automática.
+- En móvil: ajustes del sitio → borrar datos del sitio, o desinstala/reinstala.
 
 ---
 
 ## 8. Respaldos
 
-1. **Configuración → Descargar respaldo** para una copia manual.
-2. Instala el agente Windows (`agent/README.md`).
-3. Programa la tarea diaria.
-4. Haz una restauración de prueba:
+### Export manual
+
+**Configuración → Respaldos → Descargar respaldo**. Genera un JSON con todas las
+tablas del workspace.
+
+### Restauración
+
+**Configuración → Respaldos → Restaurar**. Crea un **workspace nuevo** y remapea
+todas las referencias. No modifica el workspace original.
+
+No se restauran por seguridad:
+
+- miembros y roles,
+- credenciales de Hotmart,
+- claves de IA,
+- registros de auditoría,
+- correos autorizados.
+
+Los archivos binarios de comprobantes adjuntos tampoco se copian (solo su
+referencia histórica); vuelve a subirlos en el workspace restaurado si los
+necesitas.
+
+### Agente Windows
+
+Carpeta `agent/`:
 
 ```powershell
-python backup_agent.py restore C:\IPO-Backups\ipo-YYYYMMDDTHHMMSSZ.ipo --out C:\IPO-Restore
+pip install -r requirements.txt
+python backup_agent.py init
+python backup_agent.py run
+python backup_agent.py verify <archivo.ipo>
+python backup_agent.py restore <archivo.ipo> --out C:\restore
 ```
+
+Programa `python backup_agent.py run` en el Programador de tareas de Windows para
+respaldos automáticos. El archivo se cifra con AES-256-GCM y se verifica antes de
+guardarse.
 
 ---
 
-## Problemas frecuentes
+## 9. Checklist final
 
-| Síntoma | Causa probable | Solución |
-|---|---|---|
-| La app dice “Falta conectar Supabase” | Variables de build ausentes | Configúralas en Cloudflare y vuelve a desplegar |
-| Login falla con “Email not confirmed” | Confirmación activa sin SMTP | Confirma el correo o desactiva temporalmente |
-| Error 401 en funciones | Falta sesión o función sin JWT | Revisa `Authorization` y `verify_jwt` |
-| Error CORS | Función sin cabeceras | Redespliega la función actualizada |
-| “Falta la tasa USD → COP” | No hay TRM cargada | Divisas → Actualizar TRM |
-| RLS devuelve 0 filas | Usuario sin membresía | Revisa `workspace_members` o vuelve a iniciar sesión |
-| El webhook responde 401 | Token distinto | Iguala `HOTMART_WEBHOOK_TOKEN` y el header |
-| El agente no descarga | Usuario sin rol admin | Usa una cuenta admin del espacio |
-| Página 404 al recargar | Falta `_redirects` | Verifica que `dist/_redirects` exista |
-
-## Checklist de seguridad antes de datos reales
-
-- [ ] Email confirmado y contraseña fuerte.
-- [ ] RLS activo (lo aplica el instalador).
-- [ ] `service_role` solo en Supabase, nunca en el frontend.
-- [ ] `HOTMART_WEBHOOK_TOKEN` largo y único.
-- [ ] Redirect URLs limitadas a tu dominio.
-- [ ] Backup descargado y restaurado en un proyecto de prueba.
-- [ ] Usuario `viewer` de prueba no puede escribir.
-- [ ] Revisión de `Authentication → Rate Limits`.
-
-## Costos iniciales
-
-| Servicio | Plan | Costo |
-|---|---|---|
-| Supabase | Free | $0 |
-| Cloudflare Pages | Free | $0 |
-| GitHub | Free | $0 |
-| Hotmart API | Según tu cuenta | $0 adicional |
-| Dominio propio | Opcional | ~$10–15/año |
-
-Los planes gratuitos cambian con el tiempo; revisa las cuotas antes de crecer.
+- [ ] `install-2.0.sql` ejecutado sin errores.
+- [ ] Registro público desactivado.
+- [ ] Site URL y Redirect URLs configuradas.
+- [ ] SMTP propio configurado (recomendado).
+- [ ] Siete Edge Functions desplegadas.
+- [ ] `APP_URL` definido.
+- [ ] Cloudflare Pages con las variables correctas y build en `dist`.
+- [ ] Login, tema, sidebar y búsqueda probados.
+- [ ] Venta, cartera, pago, documento y asistente probados.
+- [ ] Respaldo descargado y restaurado en un workspace de prueba.

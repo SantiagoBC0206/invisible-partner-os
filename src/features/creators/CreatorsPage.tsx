@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Mail, Phone, Plus, Search, UserRound, Users } from 'lucide-react';
+import { Mail, Phone, Plus, Search, Trash2, UserRound, Users } from 'lucide-react';
 import {
-  Badge, Button, Card, EmptyState, ErrorBlock, Field, Input
-  , LoadingBlock, Modal, PageHeader, Select, StatusBadge, Table, Td, Textarea, Th, useToast
+  Badge, Button, Card, ConfirmDialog, EmptyState, ErrorBlock, Field, Input,
+  LoadingBlock, Modal, PageHeader, Select, StatusBadge, Table, Td, Textarea, Th, useToast
 } from '@/components/ui';
 import { useWorkspace } from '@/features/auth/WorkspaceProvider';
-import { fetchCreators, fetchPartnerships, saveCreator } from '@/lib/api';
+import { fetchCreators, fetchPartnerships, safeDelete, saveCreator } from '@/lib/api';
 import { formatNumber, initials } from '@/lib/format';
 import type { Creator, CreatorStatus } from '@/types/models';
 
@@ -31,13 +31,16 @@ const EMPTY: CreatorForm = {
 };
 
 export function CreatorsPage() {
-  const { workspaceId, canWrite } = useWorkspace();
+  const { workspaceId, canWrite, isAdmin } = useWorkspace();
   const queryClient = useQueryClient();
   const toast = useToast();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<'all' | CreatorStatus>('all');
   const [editing, setEditing] = useState<Creator | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Creator | null>(null);
+  const [deleteReason, setDeleteReason] = useState('Creador registrado por error');
+  const [deleting, setDeleting] = useState(false);
 
   const creators = useQuery({ queryKey: ['creators', workspaceId], queryFn: () => fetchCreators(workspaceId) });
   const partnerships = useQuery({ queryKey: ['partnerships', workspaceId], queryFn: () => fetchPartnerships(workspaceId) });
@@ -118,7 +121,14 @@ export function CreatorsPage() {
                     <Td><Badge tone={count > 0 ? 'brand' : 'neutral'}>{formatNumber(count)}</Badge></Td>
                     <Td><StatusBadge status={creator.status} /></Td>
                     <Td className="text-right">
-                      {canWrite && <Button size="sm" variant="ghost" onClick={() => openEdit(creator)}>Editar</Button>}
+                      <div className="flex justify-end gap-1">
+                        {canWrite && <Button size="sm" variant="ghost" onClick={() => openEdit(creator)}>Editar</Button>}
+                        {isAdmin && (
+                          <button onClick={() => setDeleteTarget(creator)} className="rounded-lg p-1.5 text-ink-400 hover:bg-red-50 hover:text-red-600" title="Eliminar o archivar creador">
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </Td>
                   </tr>
                 );
@@ -140,6 +150,37 @@ export function CreatorsPage() {
           }}
         />
       )}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Eliminar o archivar creador"
+        message={(
+          <div className="mt-2 space-y-2">
+            <p>
+              {deleteTarget?.name}. Si tiene asociaciones, ventas o historial financiero, se archivará para conservar la trazabilidad.
+              Si no tiene dependencias, se eliminará físicamente.
+            </p>
+            <Input value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} placeholder="Motivo" />
+          </div>
+        )}
+        confirmLabel="Eliminar / archivar"
+        loading={deleting}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          setDeleting(true);
+          try {
+            const result = await safeDelete(workspaceId, 'creator', deleteTarget.id, deleteReason);
+            toast.success(result.message);
+            setDeleteTarget(null);
+            void queryClient.invalidateQueries({ queryKey: ['creators'] });
+            void queryClient.invalidateQueries({ queryKey: ['partnerships'] });
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'No se pudo eliminar');
+          } finally {
+            setDeleting(false);
+          }
+        }}
+      />
     </div>
   );
 }

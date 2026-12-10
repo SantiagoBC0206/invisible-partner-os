@@ -44,3 +44,9 @@ verify_jwt = true
 
 [functions.admin-invite]
 verify_jwt = true
+
+[functions.backup-restore]
+verify_jwt = true
+
+[functions.assistant]
+verify_jwt = true

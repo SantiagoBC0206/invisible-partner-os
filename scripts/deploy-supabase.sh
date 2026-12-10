@@ -1,90 +1,76 @@
-
 #!/usr/bin/env bash
-# Controlled deployment of Supabase.
-# Explicit authorization is required before modifying the remote project.
+# Despliegue de Supabase: migraciones + secretos + Edge Functions.
+# Requiere: SUPABASE_ACCESS_TOKEN, SUPABASE_PROJECT_REF, SUPABASE_DB_PASSWORD.
+# Opcional: HOTMART_CLIENT_ID, HOTMART_CLIENT_SECRET, HOTMART_WEBHOOK_TOKEN, APP_URL.
+set -euo pipefail
 
-set -Eeuo pipefail
-
-echo "========================================"
-echo " INVISIBLE PARTNER OS - SUPABASE DEPLOY"
-echo "========================================"
-
-# Mandatory protection against accidental execution.
 if [[ "${CONFIRM_SUPABASE_DEPLOY:-}" != "DEPLOY" ]]; then
-  echo "ERROR: Deployment not authorized."
-  echo "Set CONFIRM_SUPABASE_DEPLOY=DEPLOY to continue."
+  echo "ERROR: Despliegue no autorizado."
+  echo "Define CONFIRM_SUPABASE_DEPLOY=DEPLOY para continuar."
   exit 1
 fi
 
-# Required credentials.
-: "${SUPABASE_ACCESS_TOKEN:?Missing SUPABASE_ACCESS_TOKEN}"
-: "${SUPABASE_PROJECT_REF:?Missing SUPABASE_PROJECT_REF}"
-: "${SUPABASE_DB_PASSWORD:?Missing SUPABASE_DB_PASSWORD}"
+: "${SUPABASE_ACCESS_TOKEN:?Falta SUPABASE_ACCESS_TOKEN}"
+: "${SUPABASE_PROJECT_REF:?Falta SUPABASE_PROJECT_REF}"
+: "${SUPABASE_DB_PASSWORD:?Falta SUPABASE_DB_PASSWORD}"
 
-# Reject example configuration.
 if [[ "${SUPABASE_PROJECT_REF}" == "YOUR-PROJECT-REF" ]]; then
-  echo "ERROR: SUPABASE_PROJECT_REF contains an example value."
+  echo "ERROR: SUPABASE_PROJECT_REF contiene un valor de ejemplo."
   exit 1
 fi
 
-# Require all Hotmart credentials if any are provided.
 if [[ -n "${HOTMART_CLIENT_ID:-}" || -n "${HOTMART_CLIENT_SECRET:-}" || -n "${HOTMART_WEBHOOK_TOKEN:-}" ]]; then
-  : "${HOTMART_CLIENT_ID:?Missing HOTMART_CLIENT_ID}"
-  : "${HOTMART_CLIENT_SECRET:?Missing HOTMART_CLIENT_SECRET}"
-  : "${HOTMART_WEBHOOK_TOKEN:?Missing HOTMART_WEBHOOK_TOKEN}"
-
+  : "${HOTMART_CLIENT_ID:?Falta HOTMART_CLIENT_ID}"
+  : "${HOTMART_CLIENT_SECRET:?Falta HOTMART_CLIENT_SECRET}"
+  : "${HOTMART_WEBHOOK_TOKEN:?Falta HOTMART_WEBHOOK_TOKEN}"
   if [[ "${HOTMART_WEBHOOK_TOKEN}" == "change-me" ]]; then
-    echo "ERROR: HOTMART_WEBHOOK_TOKEN cannot use the example value."
+    echo "ERROR: HOTMART_WEBHOOK_TOKEN no puede usar el valor de ejemplo."
     exit 1
   fi
 fi
 
-echo
-echo "Remote project: ${SUPABASE_PROJECT_REF}"
-echo "Pending migrations will be reviewed before application."
-echo "Edge Functions will be deployed after migrations."
-echo "Credentials will not be displayed."
-echo
+echo "→ Vinculando proyecto ${SUPABASE_PROJECT_REF}"
+npx supabase link --project-ref "${SUPABASE_PROJECT_REF}" -p "${SUPABASE_DB_PASSWORD}"
 
-# Link the remote project.
-npx supabase link \
-  --project-ref "${SUPABASE_PROJECT_REF}" \
-  -p "${SUPABASE_DB_PASSWORD}"
-
-# Review pending migrations without applying them.
-echo "Checking pending migrations..."
+echo "→ Revisando migraciones pendientes"
 npx supabase db push --dry-run
 
-# Apply migrations after explicit authorization.
-echo "Applying remote migrations..."
+echo "→ Aplicando migraciones"
 npx supabase db push
 
-# Configure Hotmart secrets only when all values are present.
-if [[ -n "${HOTMART_CLIENT_ID:-}" ]]; then
-  echo "Configuring Hotmart secrets..."
+if [[ -n "${HOTMART_CLIENT_ID:-}" && -n "${HOTMART_CLIENT_SECRET:-}" ]]; then
+  echo "→ Guardando secretos de Hotmart"
   npx supabase secrets set \
     HOTMART_CLIENT_ID="${HOTMART_CLIENT_ID}" \
     HOTMART_CLIENT_SECRET="${HOTMART_CLIENT_SECRET}" \
-    HOTMART_WEBHOOK_TOKEN="${HOTMART_WEBHOOK_TOKEN}"
+    HOTMART_WEBHOOK_TOKEN="${HOTMART_WEBHOOK_TOKEN:-change-me}"
 else
-  echo "Hotmart credentials not configured. Skipping Hotmart secrets."
+  echo "⚠ Hotmart no configurado: las ventas se pueden cargar por CSV o manualmente."
 fi
 
-# APP_URL is optional.
 if [[ -n "${APP_URL:-}" ]]; then
   npx supabase secrets set APP_URL="${APP_URL}"
 fi
 
-# Deploy Edge Functions.
-echo "Deploying Edge Functions..."
-
+echo "→ Desplegando Edge Functions"
 npx supabase functions deploy hotmart-webhook --no-verify-jwt
 npx supabase functions deploy hotmart-sync
 npx supabase functions deploy fx-rates
 npx supabase functions deploy backup-export
+npx supabase functions deploy backup-restore
 npx supabase functions deploy admin-invite
+npx supabase functions deploy assistant
 
-echo
-echo "Supabase deployment completed."
-echo "Hotmart webhook endpoint:"
-echo "https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/hotmart-webhook?ws=<WORKSPACE_UUID>"
+cat <<MSG
+
+✔ Supabase listo.
+Hotmart (multicuenta): cada conexión creada en Configuración → Hotmart genera
+su propia URL de webhook:
+  https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/hotmart-webhook?connection=<CONNECTION_UUID>
+
+Copia la URL y el token X-HOTMART-HOTTOK directamente desde la interfaz.
+Las variables HOTMART_* globales solo son necesarias para conexiones antiguas.
+
+Recuerda definir APP_URL con la URL pública de Cloudflare Pages para que los
+enlaces de invitación y recuperación apunten al frontend correcto.
+MSG

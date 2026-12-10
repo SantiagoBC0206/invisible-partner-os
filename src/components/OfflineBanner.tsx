@@ -3,6 +3,23 @@ import { CloudOff, RefreshCw } from 'lucide-react';
 import { listPending, flushPending } from '@/lib/offline';
 import { useToast } from './ui';
 
+export function useOfflineQueue() {
+  const [pending, setPending] = useState(0);
+  useEffect(() => {
+    let active = true;
+    const refresh = () => listPending().then((items) => { if (active) setPending(items.length); }).catch(() => undefined);
+    void refresh();
+    const timer = window.setInterval(refresh, 15_000);
+    window.addEventListener('online', refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('online', refresh);
+    };
+  }, []);
+  return pending;
+}
+
 export function OfflineBanner() {
   const [online, setOnline] = useState(navigator.onLine);
   const [pending, setPending] = useState(0);
@@ -13,7 +30,10 @@ export function OfflineBanner() {
 
   useEffect(() => {
     void refresh();
-    const goOnline = () => { setOnline(true); void refresh(); };
+    const goOnline = () => {
+      setOnline(true);
+      void flushPending().then(refresh).catch(() => undefined);
+    };
     const goOffline = () => setOnline(false);
     window.addEventListener('online', goOnline);
     window.addEventListener('offline', goOffline);
@@ -41,7 +61,7 @@ export function OfflineBanner() {
     <div className="no-print">
       {!online && (
         <div className="flex items-center justify-between gap-3 bg-amber-500 px-4 py-1.5 text-xs font-medium text-amber-950">
-          <span className="flex items-center gap-1.5"><CloudOff className="h-3.5 w-3.5" /> Sin conexión. Puedes registrar gastos; se guardarán en este dispositivo.</span>
+          <span className="flex items-center gap-1.5"><CloudOff className="h-3.5 w-3.5" /> Sin conexión. Puedes registrar gastos e ingresos; quedarán pendientes en este dispositivo.</span>
           {pending > 0 && <span>{pending} pendiente(s)</span>}
         </div>
       )}

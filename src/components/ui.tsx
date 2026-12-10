@@ -18,7 +18,7 @@ const buttonVariants: Record<ButtonVariant, string> = {
   secondary: 'bg-brand-600 text-white hover:bg-brand-700 focus-visible:ring-brand-600/30 shadow-sm',
   ghost: 'bg-transparent text-ink-600 hover:bg-ink-100 hover:text-ink-900',
   danger: 'bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-600/30 shadow-sm',
-  outline: 'border border-ink-200 bg-white text-ink-700 hover:bg-ink-50 focus-visible:ring-ink-300'
+  outline: 'border border-ink-200 bg-surface text-ink-700 hover:bg-ink-50 focus-visible:ring-ink-300'
 };
 
 const buttonSizes: Record<ButtonSize, string> = {
@@ -160,7 +160,7 @@ export function StatusBadge({ status }: { status: string }) {
     pending: { tone: 'warning', label: 'Pendiente' },
     review: { tone: 'warning', label: 'Por revisar' },
     paused: { tone: 'warning', label: 'Pausada' },
-    partially_refunded: { tone: 'warning', label: 'Reembolso parcial · conciliar' },
+    partially_refunded: { tone: 'warning', label: 'Reembolso parcial' },
     refunded: { tone: 'danger', label: 'Reembolsada' },
     chargeback: { tone: 'danger', label: 'Contracargo' },
     canceled: { tone: 'neutral', label: 'Cancelada' },
@@ -286,7 +286,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         className={cn(
-          'flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl bg-white shadow-pop animation-fade-in sm:rounded-2xl',
+          'flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl bg-surface shadow-pop animation-fade-in sm:rounded-2xl',
           widths[size]
         )}
       >
@@ -311,7 +311,7 @@ export function ConfirmDialog({
   open, onClose, onConfirm, title, message, confirmLabel = 'Confirmar', loading
 }: {
   open: boolean; onClose: () => void; onConfirm: () => void; title: string;
-  message: string; confirmLabel?: string; loading?: boolean;
+  message: ReactNode; confirmLabel?: string; loading?: boolean;
 }) {
   return (
     <Modal
@@ -325,7 +325,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <p className="text-sm text-ink-600">{message}</p>
+      <div className="text-sm text-ink-600">{message}</div>
     </Modal>
   );
 }
@@ -344,7 +344,7 @@ export function Tabs<T extends string>({
           onClick={() => onChange(tab.value)}
           className={cn(
             'rounded-md px-3 py-1.5 text-xs font-medium transition',
-            value === tab.value ? 'bg-white text-ink-900 shadow-sm' : 'text-ink-500 hover:text-ink-800'
+            value === tab.value ? 'bg-surface text-ink-900 shadow-sm' : 'text-ink-500 hover:text-ink-800'
           )}
         >
           {tab.label}
@@ -388,9 +388,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             key={item.id}
             className={cn(
               'pointer-events-auto flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-sm shadow-pop animation-fade-in',
-              item.kind === 'success' && 'border-emerald-200 bg-white text-emerald-800',
-              item.kind === 'error' && 'border-red-200 bg-white text-red-800',
-              item.kind === 'info' && 'border-sky-200 bg-white text-sky-800'
+              item.kind === 'success' && 'border-emerald-200 bg-surface text-emerald-800',
+              item.kind === 'error' && 'border-red-200 bg-surface text-red-800',
+              item.kind === 'info' && 'border-sky-200 bg-surface text-sky-800'
             )}
           >
             {item.kind === 'success' && <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />}

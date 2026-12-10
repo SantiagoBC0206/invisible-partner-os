@@ -35,11 +35,19 @@ export function DocumentPrintPage() {
 
       <article className="print-sheet mx-auto max-w-[800px] rounded-xl border border-ink-200 bg-white p-10 shadow-card">
         <header className="flex items-start justify-between gap-8 border-b-2 border-ink-950 pb-6">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-brand-700">Invisible Partner OS</p>
-            <h1 className="mt-1 text-2xl font-semibold text-ink-950">{business?.legal_name || business?.name}</h1>
-            {business?.tax_id && <p className="mt-1 text-xs text-ink-500">NIT: {business.tax_id}</p>}
-            <p className="text-xs text-ink-500">{business?.name}</p>
+          <div className="flex items-start gap-4">
+            {business?.logo_url && (
+              <img src={business.logo_url} alt="" className="h-14 w-14 rounded-xl object-contain" />
+            )}
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.2em]" style={{ color: business?.brand_color ?? '#047857' }}>Invisible Partner OS</p>
+              <h1 className="mt-1 text-2xl font-semibold text-ink-950">{business?.legal_name || business?.name}</h1>
+              {business?.tax_id && <p className="mt-1 text-xs text-ink-500">NIT: {business.tax_id}</p>}
+              <p className="text-xs text-ink-500">{business?.name}</p>
+              {(business?.country || business?.timezone) && (
+                <p className="text-[10px] text-ink-400">{[business?.country, business?.timezone].filter(Boolean).join(' · ')}</p>
+              )}
+            </div>
           </div>
           <div className="text-right">
             <p className="text-xs font-semibold uppercase tracking-widest text-ink-400">{KIND_LABEL[doc.kind]}</p>
@@ -102,7 +110,7 @@ export function DocumentPrintPage() {
         )}
 
         <footer className="mt-10 flex items-center justify-between border-t border-ink-100 pt-4 text-[10px] text-ink-400">
-          <span>Documento interno generado por INVISIBLE PARTNER OS.</span>
+          <span>Documento interno generado por Invisible Partner OS · Sistema Operativo de Socio Invisible.</span>
           <span>No constituye factura electrónica DIAN.</span>
         </footer>
       </article>

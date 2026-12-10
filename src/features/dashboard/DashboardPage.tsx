@@ -9,10 +9,11 @@ import {
   ShoppingBag, TrendingDown, TrendingUp, Wallet
 } from 'lucide-react';
 import { Badge, Button, Card, EmptyState, ErrorBlock, LoadingBlock, PageHeader, Stat } from '@/components/ui';
-import { fetchDashboard } from '@/lib/api';
+import { fetchDashboard, fetchFxStatus, fetchPaymentObligations, fetchPortfolioPositions } from '@/lib/api';
 import { formatMoney, formatNumber, formatPctFromBps, monthLabel, monthEndISO, monthStartISO, todayISO } from '@/lib/format';
 import { useWorkspace } from '@/features/auth/WorkspaceProvider';
 import type { DashboardSummary } from '@/types/models';
+import { cn } from '@/lib/utils';
 
 type Preset = 'month' | 'last' | 'quarter' | 'year';
 
@@ -42,19 +43,98 @@ export function DashboardPage() {
     queryKey: ['dashboard', workspaceId, range.from, range.to],
     queryFn: () => fetchDashboard(workspaceId, range.from, range.to)
   });
+  const portfolio = useQuery({ queryKey: ['portfolio-positions', workspaceId], queryFn: () => fetchPortfolioPositions(workspaceId) });
+  const obligations = useQuery({ queryKey: ['payment-obligations', workspaceId], queryFn: () => fetchPaymentObligations(workspaceId) });
+  const fxStatus = useQuery({ queryKey: ['fx-status', workspaceId], queryFn: () => fetchFxStatus(workspaceId) });
 
   if (isLoading) return <LoadingBlock label="Calculando indicadores…" />;
   if (error || !data) return <ErrorBlock message={(error as Error)?.message ?? 'No se pudo cargar el dashboard.'} onRetry={() => { void refetch(); }} />;
 
-  return <DashboardView data={data} preset={preset} onPreset={setPreset} rangeLabel={range.label} />;
+  return (
+    <DashboardView
+      data={data}
+      preset={preset}
+      onPreset={setPreset}
+      rangeLabel={range.label}
+      positions={portfolio.data ?? []}
+      obligations={obligations.data ?? []}
+      fxStatus={fxStatus.data ?? []}
+    />
+  );
 }
 
 function DashboardView({
-  data, preset, onPreset, rangeLabel
-}: { data: DashboardSummary; preset: Preset; onPreset: (p: Preset) => void; rangeLabel: string }) {
+  data, preset, onPreset, rangeLabel, positions, obligations, fxStatus
+}: {
+  data: DashboardSummary; preset: Preset; onPreset: (p: Preset) => void; rangeLabel: string;
+  positions: import('@/types/models').PortfolioPosition[];
+  obligations: import('@/types/models').PaymentObligation[];
+  fxStatus: import('@/types/models').FxRateStatus[];
+}) {
   const k = data.kpis;
   const currency = data.base_currency;
   const hasData = k.sales_count > 0 || k.expenses_cents > 0 || k.net_revenue_cents !== 0;
+  const latestRate = (from: string, to: string) => {
+    if (from === to) return 1;
+    const direct = fxStatus.find((item) => item.base_currency === from && item.quote_currency === to);
+    if (direct) return direct.rate;
+    const inverse = fxStatus.find((item) => item.base_currency === to && item.quote_currency === from);
+    if (inverse) return 1 / inverse.rate;
+    const fromUsd = from === 'USD' ? 1
+      : fxStatus.find((item) => item.base_currency === from && item.quote_currency === 'USD')?.rate
+        ?? (fxStatus.find((item) => item.base_currency === 'USD' && item.quote_currency === from)
+          ? 1 / fxStatus.find((item) => item.base_currency === 'USD' && item.quote_currency === from)!.rate : null);
+    const toUsd = to === 'USD' ? 1
+      : fxStatus.find((item) => item.base_currency === to && item.quote_currency === 'USD')?.rate
+        ?? (fxStatus.find((item) => item.base_currency === 'USD' && item.quote_currency === to)
+          ? 1 / fxStatus.find((item) => item.base_currency === 'USD' && item.quote_currency === to)!.rate : null);
+    return fromUsd && toUsd ? toUsd / fromUsd : null;
+  };
+  const converted = (cents: number, from: string) => {
+    const rate = latestRate(from, currency);
+    return rate ? Math.round(cents * rate) : null;
+  };
+  const portfolioRows = positions.map((item) => ({
+    ...item,
+    invested_base: converted(item.invested_cents, item.currency),
+    value_base: converted(item.market_value_cents, item.currency),
+    pnl_base: converted(item.unrealized_cents, item.currency)
+  }));
+  const unconvertedPositions = portfolioRows.filter((item) => item.value_base === null).length;
+  const portfolioInvested = portfolioRows.reduce((sum, item) => sum + (item.invested_base ?? 0), 0);
+  const portfolioValue = portfolioRows.reduce((sum, item) => sum + (item.value_base ?? 0), 0);
+  const portfolioPnl = portfolioRows.reduce((sum, item) => sum + (item.pnl_base ?? 0), 0);
+  const pendingPayables = obligations.reduce((sum, item) => sum + (converted(item.pending_cents, item.currency) ?? 0), 0);
+  const overdue = obligations.filter((item) => item.due_date && new Date(`${item.due_date}T23:59:59`) < new Date());
+  const staleFx = fxStatus.filter((item) => item.age_days > 7);
+  const stalePortfolio = positions.filter((item) => Number(item.quantity) > 0 && (!item.price_updated_at || Date.now() - new Date(item.price_updated_at).getTime() > 30 * 86400000));
+  const clientAlerts = [
+    ...overdue.slice(0, 2).map((item) => ({
+      level: 'warning' as const,
+      title: `Obligación vencida: ${item.beneficiary_name}`,
+      detail: item.description,
+      link: '/pagos'
+    })),
+    ...staleFx.slice(0, 1).map((item) => ({
+      level: 'warning' as const,
+      title: `Tasa ${item.base_currency}/${item.quote_currency} desactualizada`,
+      detail: `Última vigencia hace ${item.age_days} días.`,
+      link: '/divisas'
+    })),
+    ...(stalePortfolio.length ? [{
+      level: 'info' as const,
+      title: `${stalePortfolio.length} activo(s) sin valoración reciente`,
+      detail: 'Actualiza el precio manual para calcular el rendimiento.',
+      link: '/inversiones'
+    }] : []),
+    ...(unconvertedPositions ? [{
+      level: 'warning' as const,
+      title: `${unconvertedPositions} posición(es) sin tasa de cambio`,
+      detail: `No se pudieron consolidar en ${currency}. Actualiza Divisas.`,
+      link: '/divisas'
+    }] : [])
+  ];
+  const allAlerts = [...data.alerts, ...clientAlerts];
 
   return (
     <div>
@@ -75,13 +155,13 @@ function DashboardView({
         }
       />
 
-      {data.alerts.length > 0 && (
+      {allAlerts.length > 0 && (
         <div className="mb-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          {data.alerts.map((alert) => (
+          {allAlerts.slice(0, 8).map((alert) => (
             <Link
               key={alert.title}
               to={alert.link}
-              className="flex items-start gap-2.5 rounded-xl border border-ink-200 bg-white p-3 transition hover:border-ink-300 hover:shadow-card"
+              className="flex items-start gap-2.5 rounded-xl border border-ink-200 bg-surface p-3 transition hover:border-ink-300 hover:shadow-card"
             >
               <AlertCircle className={
                 alert.level === 'error' ? 'mt-0.5 h-4 w-4 shrink-0 text-red-500'
@@ -125,6 +205,13 @@ function DashboardView({
           hint={`Ticket promedio ${formatMoney(k.avg_ticket_cents, currency)}`}
           icon={<ShoppingBag className="h-4 w-4" />}
         />
+      </div>
+
+      <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat label="Cartera de inversiones" value={formatMoney(portfolioValue, currency)} hint={`${formatMoney(portfolioInvested, currency)} invertidos · ${positions.filter((item) => Number(item.quantity) > 0).length} posiciones`} icon={<TrendingUp className="h-4 w-4" />} tone="brand" />
+        <Stat label="G/P no realizada" value={formatMoney(portfolioPnl, currency)} hint="Valoración manual, no cotización en tiempo real" icon={portfolioPnl >= 0 ? <TrendingUp className="h-4 w-4" /> : <TrendingDown className="h-4 w-4" />} tone={portfolioPnl >= 0 ? 'success' : 'danger'} />
+        <Stat label="Por pagar" value={formatMoney(pendingPayables, currency)} hint={`${obligations.length} obligaciones · ${overdue.length} vencidas`} icon={<HandCoins className="h-4 w-4" />} tone={overdue.length ? 'danger' : 'warning'} />
+        <Stat label="Pendiente de recibir" value={formatMoney(k.pending_settlements_cents, currency)} hint="Liquidaciones aprobadas sin pagar" icon={<Banknote className="h-4 w-4" />} tone="info" />
       </div>
 
       {!hasData && (
@@ -227,7 +314,52 @@ function DashboardView({
         </Card>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-ink-200 bg-white px-4 py-3 text-xs text-ink-500">
+      <div className="mt-3 grid gap-3 xl:grid-cols-[1.4fr_1fr]">
+        <Card title="Cartera de inversiones" description="Distribución por activo y rendimiento no realizado" bodyClassName="p-0">
+          {!positions.some((item) => Number(item.quantity) > 0) ? (
+            <EmptyState icon={<TrendingUp className="h-5 w-5" />} title="Sin posiciones" description="Registra acciones o activos para ver su distribución y rendimiento." action={<Link to="/inversiones"><Button size="sm" variant="outline">Abrir inversiones</Button></Link>} />
+          ) : (
+            <div className="divide-y divide-ink-100">
+              {positions.filter((item) => Number(item.quantity) > 0).slice(0, 5).map((item) => {
+                const pct = portfolioValue > 0 ? (item.market_value_cents / portfolioValue) * 100 : 0;
+                const pnlPct = item.invested_cents > 0 ? (item.unrealized_cents / item.invested_cents) * 100 : 0;
+                return (
+                  <div key={item.asset_id} className="px-5 py-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-ink-800">{item.symbol} <span className="text-[11px] font-normal text-ink-400">{item.name}</span></p>
+                        <p className="text-[11px] text-ink-400">{formatNumber(Number(item.quantity), 4)} unidades · {formatMoney(item.market_value_cents, item.currency)}</p>
+                      </div>
+                      <span className={cn('text-sm font-semibold tabular-nums', item.unrealized_cents >= 0 ? 'text-emerald-700' : 'text-red-600')}>{formatMoney(item.unrealized_cents, item.currency)} <span className="text-[10px] font-normal">({pnlPct.toFixed(1)}%)</span></span>
+                    </div>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink-100"><div className="h-full rounded-full bg-brand-500" style={{ width: `${Math.max(2, pct)}%` }} /></div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+        <Card title="Obligaciones próximas" description="Pagos a creadores y proveedores" bodyClassName="p-0">
+          {!obligations.length ? (
+            <EmptyState icon={<HandCoins className="h-5 w-5" />} title="Sin obligaciones" description="No hay pagos pendientes." />
+          ) : (
+            <ul className="divide-y divide-ink-100">
+              {obligations.slice(0, 5).map((item) => (
+                <li key={`${item.source}-${item.obligation_id}`} className="flex items-center gap-3 px-5 py-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-ink-800">{item.beneficiary_name}</p>
+                    <p className="truncate text-[11px] text-ink-400">{item.description}{item.due_date ? ` · vence ${item.due_date}` : ''}</p>
+                  </div>
+                  <span className="text-sm font-semibold tabular-nums text-ink-900">{formatMoney(item.pending_cents, item.currency)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="border-t border-ink-100 px-5 py-2.5 text-right"><Link to="/pagos" className="text-[11px] font-medium text-ink-600 hover:text-ink-900">Ver pagos y obligaciones →</Link></div>
+        </Card>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-ink-200 bg-surface px-4 py-3 text-xs text-ink-500">
         <Badge tone="brand"><Percent className="h-3 w-3" /> Precisión financiera</Badge>
         <span>Todos los cálculos se ejecutan en PostgreSQL sobre centavos enteros. Las tasas quedan congeladas por operación.</span>
         <Link to="/documentos" className="ml-auto flex items-center gap-1 font-medium text-ink-700 hover:text-ink-950">
@@ -253,7 +385,7 @@ function MetricRow({ label, value, hint }: { label: string; value: string; hint?
 function MoneyTooltip({ active, payload, label, currency }: any) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-lg border border-ink-200 bg-white px-3 py-2 shadow-pop">
+    <div className="rounded-lg border border-ink-200 bg-surface px-3 py-2 shadow-pop">
       <p className="mb-1 text-[11px] font-medium text-ink-500">{monthLabel(String(label))}</p>
       {payload.map((item: any) => (
         <p key={item.dataKey} className="flex items-center gap-2 text-xs text-ink-700">
