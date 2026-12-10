@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowLeftRight, Banknote, Landmark, Plus, RotateCcw, Search, Wallet
+  ArrowLeftRight, Banknote, Landmark, Paperclip, Plus, RotateCcw, Search, Trash2, Wallet
 } from 'lucide-react';
 import {
   Badge, Button, Card, ConfirmDialog, EmptyState, ErrorBlock, Field, Input, LoadingBlock, Modal,
@@ -10,9 +10,10 @@ import {
 import { useWorkspace } from '@/features/auth/WorkspaceProvider';
 import {
   createExpense, createTransfer, fetchAccounts, fetchCategories, fetchExpenses, fetchLedger,
-  fetchPartnerships, fetchProducts, registerMovement, reverseEntry, saveAccount
+  fetchPartnerships, fetchProducts, receiptUrl, registerMovement, reverseEntry, safeDelete,
+  saveAccount, uploadReceipt
 } from '@/lib/api';
-import { enqueueExpense } from '@/lib/offline';
+import { enqueueExpense, enqueueMovement } from '@/lib/offline';
 import { formatDateTime, formatMoney, parseAmountToCents, todayISO } from '@/lib/format';
 import type { AccountBalance, Expense, LedgerEntry, MovementType, Partnership, Product } from '@/types/models';
 
@@ -35,13 +36,17 @@ const MOVEMENT_LABEL: Record<MovementType, string> = {
 };
 
 export function FinancePage() {
-  const { workspaceId, canWrite } = useWorkspace();
+  const { workspaceId, canWrite, isAdmin } = useWorkspace();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<TabValue>('movements');
   const [search, setSearch] = useState('');
   const [movementModal, setMovementModal] = useState(false);
   const [accountModal, setAccountModal] = useState(false);
   const [reverseTarget, setReverseTarget] = useState<LedgerEntry | null>(null);
+  const [expenseTarget, setExpenseTarget] = useState<Expense | null>(null);
+  const [accountTarget, setAccountTarget] = useState<AccountBalance | null>(null);
+  const [deleteReason, setDeleteReason] = useState('Registro creado por error');
+  const [deleting, setDeleting] = useState(false);
 
   const accounts = useQuery({ queryKey: ['accounts', workspaceId], queryFn: () => fetchAccounts(workspaceId) });
   const ledger = useQuery({ queryKey: ['ledger', workspaceId], queryFn: () => fetchLedger(workspaceId) });
@@ -176,7 +181,7 @@ export function FinancePage() {
                 <tr><Th>Fecha</Th><Th>Descripción</Th><Th>Categoría</Th><Th>Asociación</Th><Th>Tipo</Th><Th className="text-right">Monto</Th><Th>Pagó</Th></tr>
               </thead>
               <tbody>
-                {(expenses.data ?? []).map((expense) => <ExpenseRow key={expense.id} expense={expense} />)}
+                {(expenses.data ?? []).map((expense) => <ExpenseRow key={expense.id} expense={expense} canDelete={isAdmin} onDelete={() => setExpenseTarget(expense)} />)}
               </tbody>
             </Table>
           )
@@ -184,7 +189,7 @@ export function FinancePage() {
 
         {tab === 'accounts' && (
           <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
-            {accts.map((account) => <AccountCard key={account.account_id} account={account} />)}
+            {accts.map((account) => <AccountCard key={account.account_id} account={account} canDelete={isAdmin} onDelete={() => setAccountTarget(account)} />)}
           </div>
         )}
       </Card>
@@ -226,12 +231,74 @@ export function FinancePage() {
         loading={reverseMutation.isPending}
         onConfirm={() => reverseTarget && reverseMutation.mutate(reverseTarget)}
       />
+      <ConfirmDialog
+        open={Boolean(expenseTarget)}
+        onClose={() => setExpenseTarget(null)}
+        title="Eliminar o reversar gasto"
+        message={(
+          <div className="mt-2 space-y-2">
+            <p>Si el gasto ya afectó saldos, se reversará y se conservará el registro. Si no, se eliminará.</p>
+            <Input value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} placeholder="Motivo" />
+          </div>
+        )}
+        confirmLabel="Eliminar / reversar"
+        loading={deleting}
+        onConfirm={async () => {
+          if (!expenseTarget) return;
+          setDeleting(true);
+          try {
+            const result = await safeDelete(workspaceId, 'expense', expenseTarget.id, deleteReason);
+            toast.success(result.message);
+            setExpenseTarget(null);
+            void queryClient.invalidateQueries({ queryKey: ['expenses'] });
+            void queryClient.invalidateQueries({ queryKey: ['ledger'] });
+            void queryClient.invalidateQueries({ queryKey: ['accounts'] });
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'No se pudo eliminar');
+          } finally { setDeleting(false); }
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(accountTarget)}
+        onClose={() => setAccountTarget(null)}
+        title="Eliminar o desactivar cuenta"
+        message={(
+          <div className="mt-2 space-y-2">
+            <p>{accountTarget?.name}. Si tiene movimientos, se desactivará para conservar el histórico. Si no, se eliminará.</p>
+            <Input value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} placeholder="Motivo" />
+          </div>
+        )}
+        confirmLabel="Eliminar / desactivar"
+        loading={deleting}
+        onConfirm={async () => {
+          if (!accountTarget) return;
+          setDeleting(true);
+          try {
+            const result = await safeDelete(workspaceId, 'financial_account', accountTarget.account_id, deleteReason);
+            toast.success(result.message);
+            setAccountTarget(null);
+            void queryClient.invalidateQueries({ queryKey: ['accounts'] });
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'No se pudo eliminar');
+          } finally { setDeleting(false); }
+        }}
+      />
     </div>
   );
 }
 
-function ExpenseRow({ expense }: { expense: Expense }) {
+function ExpenseRow({ expense, canDelete, onDelete }: { expense: Expense; canDelete: boolean; onDelete: () => void }) {
+  const toast = useToast();
   const labels: Record<string, string> = { expense: 'Gasto', investment: 'Inversión', income: 'Ingreso' };
+  const openReceipt = async () => {
+    if (!expense.receipt_path) return;
+    try {
+      const url = await receiptUrl(expense.receipt_path);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo abrir el comprobante.');
+    }
+  };
   return (
     <tr className="table-row">
       <Td className="whitespace-nowrap text-xs text-ink-500">{formatDateTime(expense.incurred_at)}</Td>
@@ -245,17 +312,32 @@ function ExpenseRow({ expense }: { expense: Expense }) {
       <Td className="text-xs">{expense.partnerships?.name ?? 'General'}</Td>
       <Td className="text-xs">{labels[expense.kind]}</Td>
       <Td className="text-right font-medium tabular-nums">{formatMoney(expense.amount_cents, expense.currency)}</Td>
-      <Td className="text-xs capitalize">{expense.paid_by === 'operator' ? 'Operador' : expense.paid_by === 'creator' ? 'Creador' : 'Compartido'}</Td>
+      <Td className="text-xs capitalize">
+        <span className="flex items-center justify-between gap-2">
+          {expense.paid_by === 'operator' ? 'Operador' : expense.paid_by === 'creator' ? 'Creador' : 'Compartido'}
+          <span className="flex items-center gap-0.5">
+            {expense.receipt_path && (
+              <button onClick={openReceipt} className="rounded p-1 text-ink-300 hover:bg-ink-100 hover:text-ink-700" title="Ver comprobante">
+                <Paperclip className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {canDelete && <button onClick={onDelete} className="rounded p-1 text-ink-300 hover:bg-red-50 hover:text-red-600" title="Eliminar gasto"><Trash2 className="h-3.5 w-3.5" /></button>}
+          </span>
+        </span>
+      </Td>
     </tr>
   );
 }
 
-function AccountCard({ account }: { account: AccountBalance }) {
+function AccountCard({ account, canDelete, onDelete }: { account: AccountBalance; canDelete: boolean; onDelete: () => void }) {
   return (
     <div className="rounded-xl border border-ink-200 p-4">
       <div className="flex items-center justify-between">
         <p className="text-sm font-medium text-ink-800">{account.name}</p>
-        <Badge tone="neutral">{account.currency}</Badge>
+        <span className="flex items-center gap-1">
+          <Badge tone="neutral">{account.currency}</Badge>
+          {canDelete && <button onClick={onDelete} className="rounded p-1 text-ink-300 hover:bg-red-50 hover:text-red-600" title="Eliminar cuenta"><Trash2 className="h-3.5 w-3.5" /></button>}
+        </span>
       </div>
       <p className="mt-3 text-xl font-semibold tabular-nums text-ink-950">{formatMoney(account.balance_cents, account.currency)}</p>
       <p className="mt-1 text-[11px] text-ink-400">
@@ -287,6 +369,7 @@ function MovementModal({
   const [paidBy, setPaidBy] = useState<'operator' | 'creator' | 'shared'>('operator');
   const [deductible, setDeductible] = useState(true);
   const [date, setDate] = useState(todayISO());
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
   const relevantCategories = categories.filter((category) =>
@@ -312,12 +395,24 @@ function MovementModal({
         });
       } else if (mode === 'income' || mode === 'contribution') {
         if (!accountId) throw new Error('Selecciona una cuenta.');
-        await registerMovement({
-          workspaceId, accountId, direction: 'inflow',
+        const movementPayload = {
+          workspaceId, accountId, direction: 'inflow' as const,
           movementType: mode === 'contribution' ? 'capital_contribution' : 'adjustment',
           amountCents: cents, description, categoryId: categoryId || null, occurredAt
-        });
+        };
+        if (!navigator.onLine) {
+          await enqueueMovement(movementPayload);
+          toast.info('Sin conexión: el ingreso quedó en la cola de este dispositivo.');
+          onSaved();
+          return;
+        }
+        await registerMovement(movementPayload);
       } else {
+        let receiptPath: string | null = null;
+        if (receiptFile) {
+          if (!navigator.onLine) throw new Error('Conecta a internet para adjuntar el comprobante o regístralo sin archivo.');
+          receiptPath = await uploadReceipt(workspaceId, receiptFile);
+        }
         const payload = {
           workspaceId, description, amountCents: cents, currency,
           kind: mode as 'expense' | 'investment',
@@ -325,7 +420,7 @@ function MovementModal({
           partnershipId: partnershipId || null,
           productId: productId || null,
           categoryId: categoryId || null,
-          paidBy, deductible, incurredAt: occurredAt
+          paidBy, deductible, incurredAt: occurredAt, receiptPath
         };
         if (!navigator.onLine) {
           await enqueueExpense(payload);
@@ -437,6 +532,30 @@ function MovementModal({
                 <input type="checkbox" checked={deductible} onChange={(e) => setDeductible(e.target.checked)} className="h-4 w-4 rounded border-ink-300" />
                 Deducible en la liquidación
               </label>
+              <Field label="Comprobante" className="sm:col-span-2" hint="Imagen o PDF privado. Se adjunta al gasto y se puede abrir después.">
+                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-dashed border-ink-300 bg-ink-50 px-3 py-2 text-xs text-ink-500 hover:border-brand-400 hover:text-brand-700">
+                  <span className="inline-flex items-center gap-2">
+                    <Paperclip className="h-3.5 w-3.5" />
+                    {receiptFile ? receiptFile.name : 'Seleccionar archivo'}
+                  </span>
+                  <span className="text-[10px] text-ink-400">JPG, PNG o PDF · máx. 10 MB</span>
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf"
+                    className="hidden"
+                    disabled={!navigator.onLine}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0] ?? null;
+                      if (file && file.size > 10 * 1024 * 1024) {
+                        toast.error('El comprobante supera 10 MB.');
+                        event.target.value = '';
+                        return;
+                      }
+                      setReceiptFile(file);
+                    }}
+                  />
+                </label>
+              </Field>
             </>
           )}
         </div>

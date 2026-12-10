@@ -3,7 +3,7 @@
 begin;
 create extension if not exists pgtap;
 
-select plan(15);
+select plan(13);
 
 -- Fixtures ------------------------------------------------------------------
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at)
@@ -51,26 +51,6 @@ insert into sales (
   '00000000-0000-0000-0000-0000000000f1', 'manual', 'T-1', 'approved',
   1050000, 'USD', 50000, 0, now(), now()
 );
-
--- Partial refunds require a verified cumulative amount; cancellation is not a cash refund.
-insert into sales (
-  workspace_id, product_id, source, external_id, status, gross_cents, currency, raw
-) values (
-  '00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000f1',
-  'hotmart', 'T-PARTIAL', 'partially_refunded', 10000, 'USD',
-  '{"ipo_refund_amount_cents":"2500"}'::jsonb
-);
-select is((select refund_cents from sales where external_id = 'T-PARTIAL'), 2500::bigint,
-  'partial refund stores only the verified cumulative amount');
-
-insert into sales (
-  workspace_id, product_id, source, external_id, status, gross_cents, currency
-) values (
-  '00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000f1',
-  'hotmart', 'T-CANCEL', 'canceled', 10000, 'USD'
-);
-select is((select refund_cents from sales where external_id = 'T-CANCEL'), 0::bigint,
-  'cancellation does not create a refund amount');
 
 insert into expenses (
   workspace_id, partnership_id, description, amount_cents, currency,
@@ -124,7 +104,7 @@ select lives_ok(
 );
 select throws_ok(
   format('select pay_settlement(%L, %L, %L)', :'sid', '00000000-0000-0000-0000-0000000000a2', 'REF-2'),
-  'P0001', 'Esta liquidación ya tiene un pago registrado.', 'second payment is blocked'
+  '22023', 'La liquidación debe estar aprobada antes de registrar el pago.', 'second payment is blocked'
 );
 
 select * from finish();

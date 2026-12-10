@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Banknote, Check, Download, FileUp, Plus, RefreshCw, RotateCcw, Search, ShoppingBag, Tag, Upload
+  Banknote, Check, Download, FileUp, Plus, RefreshCw, RotateCcw, Search, ShoppingBag, Tag, Trash2, Upload
 } from 'lucide-react';
 import {
   Badge, Button, Card, ConfirmDialog, EmptyState, ErrorBlock, Field, Input, LoadingBlock, Modal,
@@ -10,17 +10,17 @@ import {
 } from '@/components/ui';
 import { useWorkspace } from '@/features/auth/WorkspaceProvider';
 import {
-  fetchPartnerships, fetchProducts, fetchSales, importSales, reassignSale, registerSale,
-  recordPartialRefund, runHotmartSync, updateSaleFunding, updateSaleStatus
+  fetchAccounts, fetchPartnerships, fetchProducts, fetchSales, importSales, reassignSale,
+  registerSale, registerSaleRefund, runHotmartSync, safeDelete, updateSaleFunding, updateSaleStatus
 } from '@/lib/api';
 import { parseCsv, downloadCsvTemplate } from '@/lib/csv';
 import { formatDate, formatMoney, parseAmountToCents, todayISO, monthStartISO } from '@/lib/format';
-import type { Product, Sale, SaleStatus } from '@/types/models';
+import type { AccountBalance, Product, Sale, SaleStatus } from '@/types/models';
 
 type TabValue = 'all' | 'review';
 
 export function SalesPage() {
-  const { workspaceId, canWrite } = useWorkspace();
+  const { workspaceId, canWrite, isAdmin } = useWorkspace();
   const toast = useToast();
   const queryClient = useQueryClient();
 
@@ -35,8 +35,14 @@ export function SalesPage() {
   const [syncModal, setSyncModal] = useState(false);
   const [reassign, setReassign] = useState<Sale | null>(null);
   const [refund, setRefund] = useState<Sale | null>(null);
-  const [partialRefund, setPartialRefund] = useState<Sale | null>(null);
   const [funding, setFunding] = useState<Sale | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Sale | null>(null);
+  const [deleteReason, setDeleteReason] = useState('Venta registrada por error');
+  const [deleting, setDeleting] = useState(false);
+  const [refundAmount, setRefundAmount] = useState('');
+  const [refundAccount, setRefundAccount] = useState('');
+  const [refundReason, setRefundReason] = useState('Reembolso parcial solicitado por el comprador');
+  const [refunding, setRefunding] = useState(false);
 
   const { data: sales, isLoading, error, refetch } = useQuery({
     queryKey: ['sales', workspaceId, from, to, status, tab],
@@ -47,6 +53,7 @@ export function SalesPage() {
 
   const { data: products } = useQuery({ queryKey: ['products', workspaceId], queryFn: () => fetchProducts(workspaceId) });
   const { data: partnerships } = useQuery({ queryKey: ['partnerships', workspaceId], queryFn: () => fetchPartnerships(workspaceId) });
+  const { data: accounts } = useQuery({ queryKey: ['accounts', workspaceId], queryFn: () => fetchAccounts(workspaceId) });
 
   const filtered = useMemo(() => {
     const list = sales ?? [];
@@ -120,7 +127,7 @@ export function SalesPage() {
             <option value="all">Todos los estados</option>
             <option value="approved">Aprobadas</option>
             <option value="pending">Pendientes</option>
-            <option value="partially_refunded">Reembolsos parciales</option>
+            <option value="partially_refunded">Reembolsadas parcialmente</option>
             <option value="refunded">Reembolsadas</option>
             <option value="chargeback">Contracargos</option>
             <option value="canceled">Canceladas</option>
@@ -164,9 +171,23 @@ export function SalesPage() {
                     <p className="text-xs text-ink-700">{sale.buyer_name ?? '--'}</p>
                     <p className="text-[11px] text-ink-400">{sale.buyer_email ?? sale.transaction_code ?? ''}</p>
                   </Td>
-                  <Td className="text-right tabular-nums">{formatMoney(sale.gross_cents, sale.currency)}</Td>
+                  <Td className="text-right tabular-nums">
+                    {formatMoney(sale.gross_cents, sale.currency)}
+                    {(sale.refund_cents ?? 0) > 0 && (
+                      <span className="block text-[10px] font-normal text-red-500">
+                        − {formatMoney(sale.refund_cents, sale.currency)}
+                      </span>
+                    )}
+                  </Td>
                   <Td className="text-right text-xs tabular-nums text-ink-500">{formatMoney(sale.fee_cents + sale.affiliate_cents, sale.currency)}</Td>
-                  <Td className="text-right font-medium tabular-nums">{formatMoney(sale.net_cents, sale.currency)}</Td>
+                  <Td className="text-right font-medium tabular-nums">
+                    {formatMoney(
+                      (sale.refund_cents ?? 0) >= sale.gross_cents
+                        ? 0
+                        : sale.net_cents - (sale.refund_cents ?? 0),
+                      sale.currency
+                    )}
+                  </Td>
                   <Td><StatusBadge status={sale.status} /></Td>
                   <Td>
                     <div className="flex items-center gap-1">
@@ -188,19 +209,26 @@ export function SalesPage() {
                             <Check className="h-3.5 w-3.5" />
                           </button>
                         )}
-                        {sale.status === 'partially_refunded' && (
-                          <button title="Conciliar importe del reembolso parcial" onClick={() => setPartialRefund(sale)} className="rounded p-1.5 text-amber-600 hover:bg-amber-50">
-                            <RotateCcw className="h-3.5 w-3.5" />
-                          </button>
-                        )}
-                        {sale.status === 'approved' && (
-                          <button title="Registrar reembolso" onClick={() => setRefund(sale)} className="rounded p-1.5 text-red-500 hover:bg-red-50">
+                        {(sale.status === 'approved' || sale.status === 'partially_refunded') && (
+                          <button title="Registrar reembolso" onClick={() => {
+                            setRefund(sale);
+                            setRefundAmount(sale.status === 'partially_refunded'
+                              ? ''
+                              : ((sale.gross_cents - (sale.refund_cents ?? 0)) / 100).toFixed(2));
+                            setRefundReason('Reembolso parcial solicitado por el comprador');
+                            setRefundAccount('');
+                          }} className="rounded p-1.5 text-red-500 hover:bg-red-50">
                             <RotateCcw className="h-3.5 w-3.5" />
                           </button>
                         )}
                         {sale.status === 'approved' && (
                           <button title="Hito de fondos" onClick={() => setFunding(sale)} className="rounded p-1.5 text-sky-600 hover:bg-sky-50">
                             <Banknote className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        {isAdmin && (
+                          <button title="Eliminar o anular venta" onClick={() => setDeleteTarget(sale)} className="rounded p-1.5 text-ink-400 hover:bg-red-50 hover:text-red-600">
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         )}
                       </div>
@@ -255,72 +283,107 @@ export function SalesPage() {
           onSaved={() => { setReassign(null); invalidate(); }}
         />
       )}
-      {partialRefund && (
-        <PartialRefundModal
-          sale={partialRefund}
-          onClose={() => setPartialRefund(null)}
-          onSaved={() => { setPartialRefund(null); invalidate(); }}
-        />
-      )}
-      <ConfirmDialog
+      <Modal
         open={Boolean(refund)}
         onClose={() => setRefund(null)}
         title="Registrar reembolso"
-        message={`Se marcará la venta de ${refund?.buyer_name ?? 'este comprador'} como reembolsada y se registrará la salida en el libro financiero. Esta acción no borra el ingreso original.`}
-        confirmLabel="Confirmar reembolso"
-        loading={statusMutation.isPending}
-        onConfirm={() => {
-          if (refund) statusMutation.mutate({ id: refund.id, next: 'refunded' }, { onSuccess: () => setRefund(null) });
+        description={refund?.status === 'partially_refunded'
+          ? 'Registra el importe adicional verificado. El acumulado se suma al reembolso ya conciliado y se contabiliza solo la diferencia.'
+          : 'Puede ser total o parcial. Se registra la salida en el libro y se conserva el ingreso original.'}
+        footer={(
+          <>
+            <Button variant="ghost" onClick={() => setRefund(null)}>Cancelar</Button>
+            <Button
+              loading={refunding}
+              onClick={async () => {
+                if (!refund) return;
+                const cents = parseAmountToCents(refundAmount);
+                const pending = refund.gross_cents - (refund.refund_cents ?? 0);
+                if (cents <= 0) return toast.error('El monto debe ser mayor que cero.');
+                if (cents > pending) return toast.error(`El máximo reembolsable es ${formatMoney(pending, refund.currency)}.`);
+                setRefunding(true);
+                try {
+                  await registerSaleRefund({
+                    saleId: refund.id,
+                    amountCents: cents,
+                    reason: refundReason,
+                    accountId: refundAccount || null
+                  });
+                  toast.success(cents >= pending ? 'Venta reembolsada por completo' : 'Reembolso parcial registrado');
+                  setRefund(null);
+                  invalidate();
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : 'No se pudo registrar el reembolso');
+                } finally {
+                  setRefunding(false);
+                }
+              }}
+            >
+              Registrar reembolso
+            </Button>
+          </>
+        )}
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl bg-ink-50 p-3 text-xs text-ink-600 sm:col-span-2">
+            <p className="font-medium text-ink-800">{refund?.buyer_name ?? 'Comprador'} · {refund?.products?.name ?? 'Sin producto'}</p>
+            <p className="mt-1">
+              Bruto {refund ? formatMoney(refund.gross_cents, refund.currency) : '—'} ·
+              Reembolsado {refund ? formatMoney(refund.refund_cents ?? 0, refund.currency) : '—'} ·
+              Disponible {refund ? formatMoney(refund.gross_cents - (refund.refund_cents ?? 0), refund.currency) : '—'}
+            </p>
+          </div>
+          <Field
+            label={refund?.status === 'partially_refunded' ? 'Importe adicional a conciliar' : 'Monto a reembolsar'}
+            required
+          >
+            <Input value={refundAmount} onChange={(e) => setRefundAmount(e.target.value)} inputMode="decimal" />
+          </Field>
+          <Field label="Cuenta de salida" hint="Si la dejas vacía, el reembolso queda como devengo.">
+            <Select value={refundAccount} onChange={(e) => setRefundAccount(e.target.value)}>
+              <option value="">Sin cuenta</option>
+              {(accounts ?? []).filter((account: AccountBalance) => account.currency === refund?.currency).map((account: AccountBalance) => (
+                <option key={account.account_id} value={account.account_id}>{account.name} · {account.currency}</option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Motivo" className="sm:col-span-2">
+            <Input value={refundReason} onChange={(e) => setRefundReason(e.target.value)} placeholder="Motivo del reembolso" />
+          </Field>
+        </div>
+      </Modal>
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Eliminar o anular venta"
+        message={(
+          <div className="mt-3 space-y-2">
+            <p>
+              {deleteTarget?.products?.name ?? 'Esta venta'} · {formatMoney(deleteTarget?.gross_cents, deleteTarget?.currency)}.
+              Si la venta ya generó movimientos financieros, se anulará con reverso y se conservará en el historial.
+              Si no, se eliminará físicamente. La referencia externa se mantiene para que Hotmart no la reimporte.
+            </p>
+            <Input value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} placeholder="Motivo" />
+          </div>
+        )}
+        confirmLabel="Eliminar / anular"
+        loading={deleting}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          setDeleting(true);
+          try {
+            const result = await safeDelete(workspaceId, 'sale', deleteTarget.id, deleteReason);
+            toast.success(result.message);
+            setDeleteTarget(null);
+            invalidate();
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'No se pudo eliminar la venta');
+          } finally {
+            setDeleting(false);
+          }
         }}
       />
     </div>
-  );
-}
-
-/* -------------------------------------------------------------------------- */
-function PartialRefundModal({
-  sale, onClose, onSaved
-}: { sale: Sale; onClose: () => void; onSaved: () => void }) {
-  const toast = useToast();
-  const [amount, setAmount] = useState(((sale.refund_cents ?? 0) / 100).toFixed(2));
-  const [saving, setSaving] = useState(false);
-  const amountCents = parseAmountToCents(amount);
-
-  const save = async () => {
-    if (amountCents <= (sale.refund_cents ?? 0) || amountCents > sale.gross_cents) {
-      toast.error('El importe acumulado debe ser mayor al ya conciliado y no superar el total de la venta.');
-      return;
-    }
-    setSaving(true);
-    try {
-      await recordPartialRefund(sale.id, amountCents);
-      toast.success('Reembolso conciliado y contabilizado.');
-      onSaved();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'No se pudo conciliar el reembolso.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Modal
-      open onClose={onClose} title="Conciliar reembolso parcial"
-      description="Introduce el importe acumulado efectivamente devuelto, verificado en Hotmart. No introduzcas el precio total salvo que se haya devuelto por completo."
-      footer={<><Button variant="ghost" onClick={onClose}>Cancelar</Button><Button onClick={save} loading={saving}>Guardar conciliación</Button></>}
-    >
-      <div className="space-y-3">
-        <div className="rounded-lg bg-ink-50 px-3 py-2 text-xs text-ink-600">
-          <p><strong>Transacción:</strong> {sale.transaction_code ?? sale.external_id ?? sale.id.slice(0, 8)}</p>
-          <p><strong>Venta original:</strong> {formatMoney(sale.gross_cents, sale.currency)}</p>
-          <p><strong>Ya conciliado:</strong> {formatMoney(sale.refund_cents ?? 0, sale.currency)}</p>
-        </div>
-        <Field label={`Importe total reembolsado (${sale.currency})`} required>
-          <Input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="0,00" />
-        </Field>
-        <p className="text-xs text-amber-700">El sistema contabiliza únicamente la diferencia frente al importe ya conciliado. El ingreso original permanece intacto.</p>
-      </div>
-    </Modal>
   );
 }
 
@@ -455,7 +518,8 @@ function ImportModal({
     try {
       const STATUS: Record<string, string> = {
         aprobada: 'approved', aprobado: 'approved', completada: 'approved',
-        pendiente: 'pending', 'reembolso parcial': 'partially_refunded', reembolsada: 'refunded', reembolsado: 'refunded',
+        pendiente: 'pending', reembolsada: 'refunded', reembolsado: 'refunded',
+        'reembolso parcial': 'partially_refunded', 'reembolsada parcialmente': 'partially_refunded',
         contracargo: 'chargeback', cancelada: 'canceled', cancelado: 'canceled'
       };
       const payload = mapped.map(({ row, product }) => ({

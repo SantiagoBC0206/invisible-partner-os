@@ -1,14 +1,93 @@
-## 1.1.2 — Correcciones de integración Hotmart
-
-- Recuperación de eventos webhook previamente fallidos; duplicados ya procesados se reconocen sin repetir asientos.
-- Normalización de Purchase Webhook V2 y Sales History; el precio total utiliza `purchase.full_price` cuando está disponible.
-- Reconocimiento del estado `PARTIALLY_REFUNDED` sin inventar el importe devuelto.
-- Nuevo tratamiento contable acumulativo de reembolsos verificados; cancelaciones no generan devoluciones automáticas y las comisiones no se acreditan sin importe verificado.
-- Sincronización histórica por `transaction_status` y paginación `page_info.next_page_token`.
-- Ajuste del flujo OAuth a los parámetros documentados y eliminación del parámetro `basic` redundante.
-- Pruebas unitarias de normalización de eventos Hotmart.
-
 # Changelog
+
+## 2.0.2 — 2026-12-10
+
+### Correcciones críticas de integridad
+
+- Cancelar o anular una venta reversa `sale_income`, `platform_fee` y
+  `affiliate_fee`; dashboard, reportes y `settlement_preview` excluyen la venta.
+- Las ventas eliminadas conservan `deleted_at` como lápida y una sincronización
+  con el mismo `external_id` no las reactiva.
+- `record_settlement_payment` usa comparación enum segura y el pago histórico de
+  liquidaciones vuelve a funcionar. Se permite repagar después de anular el pago.
+- Cada reembolso parcial genera un evento con su fecha real; los reportes
+  mensuales ya no acumulan todos los reembolsos en el primer mes.
+- La cola offline envía un UUID de operación y el servidor evita duplicados en
+  gastos y movimientos.
+- `admin-invite` preinserta `authorized_emails` antes de crear el usuario Auth.
+- Supabase Auth local queda con registro desactivado; se añade script para
+  desactivarlo en producción mediante Management API.
+
+### Seguridad y calidad
+
+- Pruebas RLS/roles con claims JWT reales para viewer, operator y workspaces
+  aislados; pruebas de regresión pgTAP para anulación, reembolsos, pagos,
+  invitaciones e idempotencia.
+- Confirmación del asistente con transición atómica `pending → executing`.
+- CORS configurable con `ALLOWED_ORIGINS`/`APP_URL` y CSP en Cloudflare Pages.
+- Auditoría explícita de cartera, obligaciones y pagos.
+- Fuente de respaldo para cotizaciones FX y alertas de caída de ingresos y
+  sincronización fallida en el dashboard.
+- Gestión visible de sesiones: dispositivo actual y cierre de las demás sesiones.
+- Vitest excluye `e2e/**`; CI ejecuta validadores de base, build y E2E.
+
+## 2.0.1 — 2026-12-10
+
+### Integración de la base oficial 1.1.2
+
+- Se incorpora el estado `partially_refunded` y el campo acumulado
+  `refund_cents` de la versión 1.1.2, con migración 0011 aislada para el enum.
+- Hotmart reconoce `PARTIALLY_REFUNDED`, usa `full_price` como valor bruto y no
+  inventa el importe del reembolso cuando el webhook no lo entrega.
+- El libro financiero registra únicamente el incremento acumulado del reembolso,
+  por lo que reintentos y conciliaciones no duplican movimientos.
+- Dashboard y liquidaciones restan el importe parcial real, no el valor bruto
+  completo de la venta.
+- `install-2.0.sql` aplica 0011 + 0012 en transacciones separadas para bases
+  1.1.x existentes.
+- Invitaciones privadas y exportación de respaldos incorporan las correcciones
+  de validación y paginación de 1.1.2.
+
+## 2.0.0 — 2026-12-10
+
+### Acceso y experiencia
+
+- Registro público deshabilitado con autorización previa por correo y trigger
+  `handle_new_user`; invitaciones privadas con roles.
+- Login y recuperación de contraseña rediseñados, con mostrar/ocultar contraseña,
+  estados de carga y mensajes claros.
+- Tema claro/oscuro/sistema persistente, sin recarga y aplicado a toda la app.
+- Barra lateral inteligente con auto-ocultado, pin y botón móvil.
+- Denominación “Sistema Operativo de Socio Invisible” y búsqueda global Ctrl/Cmd+K.
+
+### Módulos nuevos
+
+- Cartera de inversiones sin broker: posiciones, compra, venta, dividendos,
+  comisiones, precio manual, valoración y P&L realizado/no realizado.
+- Pagos y obligaciones con pagos parciales, vencimiento, anulación y reverso.
+- Se retira Liquidaciones de la navegación; las rutas antiguas redirigen a Pagos.
+- Hotmart multicuenta con credenciales cifradas y webhook por conexión.
+- Asistente de IA con consultas, preparación y confirmación de acciones.
+- Export completo, restauración en workspace nuevo y agente Windows AES-256-GCM.
+- PWA con caché de consultas en IndexedDB y cola offline de gastos e ingresos.
+
+### Finanzas
+
+- Eliminación segura con verificación de dependencias, archivado y auditoría.
+- Reembolsos parciales y totales con trazabilidad en el libro.
+- Anulación de ventas, gastos y operaciones de cartera mediante reverso.
+- Comprobantes de pago con numeración y anulación automática.
+- Adjuntos privados de comprobantes de gastos.
+- Cotizaciones de mercado y cruces automáticos a la moneda base.
+- Estado de antigüedad de tasas y valoraciones en el dashboard.
+- Numeración documental por workspace y datos de marca en la impresión.
+
+### Calidad
+
+- TypeScript estricto sin errores.
+- Migraciones 0011 y 0012 validadas en PGlite (instalación completa, incremental y flujos).
+- `npm audit --omit=dev` sin vulnerabilidades.
+- Actualización a React Router 7.18.7.
 
 ## 1.1.1 — 2026-12-07
 

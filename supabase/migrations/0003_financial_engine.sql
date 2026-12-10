@@ -574,10 +574,11 @@ begin
       coalesce(sum(case when s.approved_at >= p_from and s.approved_at < (p_to + 1)
         then convert_cents(v_p.workspace_id, s.gross_cents, s.currency, v_currency, s.approved_at::date) end), 0)::bigint as gross,
       coalesce(sum(case when s.refunded_at >= p_from and s.refunded_at < (p_to + 1)
-        then convert_cents(v_p.workspace_id, s.gross_cents, s.currency, v_currency, s.refunded_at::date) end), 0)::bigint as refunds,
+        then convert_cents(v_p.workspace_id, s.refund_cents, s.currency, v_currency, s.refunded_at::date) end), 0)::bigint as refunds,
       coalesce(sum(case when s.approved_at >= p_from and s.approved_at < (p_to + 1)
         then convert_cents(v_p.workspace_id, s.fee_cents + s.affiliate_cents, s.currency, v_currency, s.approved_at::date) end), 0)::bigint as fees,
       coalesce(sum(case when s.refunded_at >= p_from and s.refunded_at < (p_to + 1)
+        and s.refund_cents >= s.gross_cents
         then convert_cents(v_p.workspace_id, s.fee_cents + s.affiliate_cents, s.currency, v_currency, s.refunded_at::date) end), 0)::bigint as refunded_fees
     from sales s
     left join products pr on pr.id = s.product_id

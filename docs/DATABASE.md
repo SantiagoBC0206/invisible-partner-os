@@ -45,6 +45,11 @@ erDiagram
 | `documents` | Documentos internos | Consecutivo automático |
 | `audit_log` | Auditoría | before/after en JSON |
 | `security_events` | Eventos de seguridad | exportaciones, invitaciones |
+| `sale_refund_events` | Eventos individuales de reembolso | Fecha real y asiento |
+| `offline_operations` | Idempotencia de reintentos | Clave por workspace + UUID |
+| `portfolios` / `portfolio_assets` | Cartera manual | Sin broker |
+| `portfolio_transactions` | Operaciones de cartera | Escritura solo por RPC |
+| `payables` / `payments` | Obligaciones y pagos | Escritura solo por RPC |
 
 ## Convenciones monetarias
 
@@ -67,8 +72,8 @@ erDiagram
 | `update_sale_status` | venta, nuevo estado | — |
 | `reassign_sale` | venta, producto | — |
 | `import_sales` | workspace, array JSON | conteos y errores |
-| `create_expense` | datos del gasto | UUID |
-| `register_movement` | cuenta, dirección, tipo, monto | UUID asiento |
+| `create_expense` | datos del gasto + `p_operation_id` | UUID |
+| `register_movement` | cuenta, dirección, tipo, monto + `p_operation_id` | UUID asiento |
 | `post_transfer` | cuentas, monto, tasa | UUID grupo |
 | `reverse_ledger_entry` | asiento, motivo | UUID reverso |
 | `settlement_preview` | asociación, desde, hasta | JSON completo |
@@ -94,6 +99,10 @@ erDiagram
 | `0007_demo.sql` | Datos de demostración |
 | `0008_funding.sql` | Hitos de fondeo Hotmart |
 | `0009_mfa.sql` | Exigencia de AAL2 para usuarios con 2FA |
+| `0010_hardening.sql` | Endurecimiento de funciones y permisos |
+| `0011_partial_refund_status.sql` | Agrega el estado `partially_refunded` al enum de ventas en una transacción aislada |
+| `0012_roadmap_v2.sql` | Acceso privado, cartera, pagos, borrado seguro, Hotmart multicuenta, asistente, branding, FX de mercado, reembolsos parciales y bucket de comprobantes |
+| `0013_audit_fixes.sql` | Reversos de venta, tombstones, reembolsos por periodo, idempotencia offline, auditoría de cartera/pagos, RLS y confirmación atómica |
 
 Regla: todo cambio de esquema se hace con una migración nueva; nunca se edita
 una migración ya aplicada en producción.

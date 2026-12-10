@@ -42,6 +42,9 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      - name: Database regression scripts
+        run: npm run db:validate
+
       - name: Production build
         run: npm run build
         env:

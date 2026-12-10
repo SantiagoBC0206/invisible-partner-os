@@ -2,31 +2,151 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --surface: 255 255 255;
+  --surface-muted: 246 247 249;
+  --ink-50: 246 247 249;
+  --ink-100: 236 238 242;
+  --ink-200: 213 217 226;
+  --ink-300: 177 185 201;
+  --ink-400: 135 147 170;
+  --ink-500: 104 119 144;
+  --ink-600: 83 96 120;
+  --ink-700: 68 78 98;
+  --ink-800: 59 67 83;
+  --ink-900: 52 58 71;
+  --ink-950: 11 18 32;
+  --brand-50: 236 253 245;
+  --brand-100: 209 250 229;
+  --brand-200: 167 243 208;
+  --brand-300: 110 231 183;
+  --brand-400: 52 211 153;
+  --brand-500: 16 185 129;
+  --brand-600: 5 150 105;
+  --brand-700: 4 120 87;
+  --brand-800: 6 95 70;
+  --brand-900: 6 78 59;
+}
+
+.dark {
+  --surface: 15 23 42;
+  --surface-muted: 2 6 23;
+  --ink-50: 15 23 42;
+  --ink-100: 30 41 59;
+  --ink-200: 51 65 85;
+  --ink-300: 71 85 105;
+  --ink-400: 100 116 139;
+  --ink-500: 148 163 184;
+  --ink-600: 203 213 225;
+  --ink-700: 226 232 240;
+  --ink-800: 241 245 249;
+  --ink-900: 248 250 252;
+  --ink-950: 2 6 23;
+  color-scheme: dark;
+}
+
 @layer base {
   html { -webkit-tap-highlight-color: transparent; }
-  body { @apply bg-ink-50 font-sans text-ink-900 antialiased; }
-  * { scrollbar-width: thin; scrollbar-color: #c7ccd8 transparent; }
+  body {
+    @apply bg-ink-50 font-sans text-ink-900 antialiased transition-colors duration-300;
+  }
+  * { scrollbar-width: thin; scrollbar-color: rgb(var(--ink-300)) transparent; }
   ::-webkit-scrollbar { width: 8px; height: 8px; }
-  ::-webkit-scrollbar-thumb { background: #c7ccd8; border-radius: 9999px; }
+  ::-webkit-scrollbar-thumb { background: rgb(var(--ink-300)); border-radius: 9999px; }
+  ::selection { background: rgb(var(--brand-500) / 0.28); }
 }
 
 @layer components {
   .input {
-    @apply w-full rounded-lg border border-ink-200 bg-white px-3 py-2 text-sm text-ink-900 shadow-sm outline-none transition
+    @apply w-full rounded-xl border border-ink-200 bg-surface px-3 py-2 text-sm text-ink-900 shadow-sm outline-none transition
       placeholder:text-ink-400 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 disabled:bg-ink-50 disabled:text-ink-400;
   }
   .label { @apply mb-1 flex items-center gap-1 text-xs font-medium text-ink-600; }
-  .card { @apply rounded-xl border border-ink-200/80 bg-white shadow-card; }
+  .card { @apply rounded-2xl border border-ink-200/80 bg-surface shadow-card; }
   .th { @apply whitespace-nowrap px-3 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-ink-500; }
   .td { @apply px-3 py-2.5 text-sm text-ink-700; }
   .table-row { @apply border-t border-ink-100 transition hover:bg-ink-50/60; }
   .link { @apply font-medium text-brand-700 underline-offset-2 hover:underline; }
   .kbd { @apply rounded border border-ink-200 bg-ink-50 px-1.5 py-0.5 font-mono text-[11px] text-ink-500; }
+  .glass {
+    background: rgb(var(--surface) / 0.78);
+    backdrop-filter: blur(18px) saturate(140%);
+    border: 1px solid rgb(var(--ink-200) / 0.65);
+  }
+  .sidebar-link {
+    @apply flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium transition;
+  }
 }
+
+@layer utilities {
+  .text-balance { text-wrap: balance; }
+  .safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+  .animate-in { animation: fade-in 180ms ease-out both; }
+}
+
+/* Dark-mode compatibility for legacy utility combinations used across modules. */
+.dark .bg-white,
+.dark .bg-white\/85,
+.dark .bg-white\/90 {
+  background-color: rgb(var(--surface));
+}
+
+.dark .text-ink-950,
+.dark .text-ink-900,
+.dark .text-ink-800 {
+  color: rgb(248 250 252);
+}
+
+.dark .text-ink-700 { color: rgb(226 232 240); }
+.dark .text-ink-600 { color: rgb(203 213 225); }
+.dark .text-ink-500 { color: rgb(148 163 184); }
+.dark .text-ink-400 { color: rgb(100 116 139); }
+
+.dark .border-ink-100 { border-color: rgb(30 41 59); }
+.dark .border-ink-200,
+.dark .border-ink-200\/70,
+.dark .border-ink-200\/80 { border-color: rgb(51 65 85); }
+.dark .divide-ink-100 > :not([hidden]) ~ :not([hidden]) { border-color: rgb(30 41 59); }
+
+.dark .bg-ink-50,
+.dark .bg-ink-50\/60,
+.dark .bg-ink-50\/70 { background-color: rgb(15 23 42); }
+.dark .bg-ink-100 { background-color: rgb(30 41 59); }
+.dark .bg-ink-200 { background-color: rgb(51 65 85); }
+.dark .hover\:bg-ink-50:hover,
+.dark .hover\:bg-ink-50\/60:hover,
+.dark .hover\:bg-ink-50\/70:hover { background-color: rgb(30 41 59); }
+.dark .hover\:bg-ink-100:hover { background-color: rgb(51 65 85); }
+
+.dark .bg-ink-950 { background-color: rgb(2 6 23); }
+.dark .bg-ink-900 { background-color: rgb(15 23 42); }
+.dark .hover\:bg-ink-900:hover { background-color: rgb(30 41 59); }
+
+.dark .bg-emerald-50 { background-color: rgb(6 78 59 / 0.35); }
+.dark .text-emerald-700, .dark .text-emerald-800 { color: rgb(110 231 183); }
+.dark .bg-amber-50 { background-color: rgb(120 53 15 / 0.35); }
+.dark .text-amber-700, .dark .text-amber-800 { color: rgb(253 230 138); }
+.dark .bg-red-50 { background-color: rgb(127 29 29 / 0.35); }
+.dark .text-red-600, .dark .text-red-700 { color: rgb(252 165 165); }
+.dark .bg-sky-50 { background-color: rgb(12 74 110 / 0.35); }
+.dark .text-sky-700 { color: rgb(125 211 252); }
+.dark .bg-brand-50 { background-color: rgb(6 78 59 / 0.35); }
+.dark .text-brand-700, .dark .text-brand-800 { color: rgb(110 231 183); }
+
+.dark .shadow-card { box-shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 1px 3px rgb(0 0 0 / 0.35); }
+.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); opacity: 0.65; }
 
 @media print {
   body { background: white !important; }
   .no-print { display: none !important; }
   .print-sheet { box-shadow: none !important; border: none !important; margin: 0 !important; max-width: none !important; }
   main { padding: 0 !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

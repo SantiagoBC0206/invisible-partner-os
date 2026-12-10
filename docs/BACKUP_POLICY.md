@@ -36,7 +36,7 @@ accidental o corrupción, sin depender de un único proveedor.
 1. `python backup_agent.py restore <archivo>.ipo --out C:\IPO-Restore`
 2. Revisar los JSON extraídos (conteos y fechas).
 3. Importar en un proyecto Supabase de prueba.
-4. Validar: número de ventas, suma del libro, liquidaciones pagadas.
+4. Validar: número de ventas, suma del libro y pagos registrados.
 5. Solo entonces considerar la copia como verificada.
 
 **Una copia que nunca se ha restaurado no es una estrategia de recuperación.**
@@ -56,7 +56,7 @@ accidental o corrupción, sin depender de un único proveedor.
 - [ ] Descargar respaldo manual.
 - [ ] Verificar SHA-256 y descifrado.
 - [ ] Restaurar en proyecto de prueba.
-- [ ] Comparar 3 totales: ventas, gastos y liquidaciones.
+- [ ] Comparar 3 totales: ventas, gastos y pagos.
 - [ ] Registrar fecha y resultado en `docs/DEVELOPMENT_STATUS.md`.
 
 ## Limitaciones

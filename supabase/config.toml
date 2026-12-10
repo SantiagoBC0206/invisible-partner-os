@@ -20,10 +20,10 @@ enabled = true
 site_url = "http://localhost:5173"
 additional_redirect_urls = ["http://localhost:5173", "http://localhost:4173"]
 jwt_expiry = 3600
-enable_signup = true
+enable_signup = false
 
 [auth.email]
-enable_signup = true
+enable_signup = false
 double_confirm_changes = true
 
 [storage]
@@ -43,4 +43,10 @@ verify_jwt = true
 verify_jwt = true
 
 [functions.admin-invite]
+verify_jwt = true
+
+[functions.backup-restore]
+verify_jwt = true
+
+[functions.assistant]
 verify_jwt = true

@@ -6,7 +6,7 @@
 |---|---|
 | Propietario (`owner`) | Todo, incluido eliminar espacio y miembros |
 | Administrador (`admin`) | Equipo, configuración, operación y finanzas |
-| Operador (`operator`) | Creadores, asociaciones, productos, ventas, gastos y liquidaciones |
+| Operador (`operator`) | Creadores, asociaciones, productos, ventas, gastos y pagos |
 | Solo lectura (`viewer`) | Consulta dashboard, catálogo, ventas, finanzas y documentos |
 
 ## Funcionales
@@ -26,8 +26,8 @@
 - Una asociación pertenece a un creador.
 - Porcentajes operador/creador que suman 100%.
 - Capital aportado por cada parte y recuperación previa.
-- Versiones de condiciones con vigencia; la versión usada queda en la
-  liquidación.
+- Versiones de condiciones con vigencia; la versión usada queda congelada en
+  cada cálculo histórico.
 - Moneda propia del acuerdo.
 
 ### Productos
@@ -75,7 +75,7 @@
 - Ingreso bruto, reembolsos, comisiones, neto, gastos, utilidad.
 - ROI, ROAS, margen, ticket promedio, tasa de reembolso.
 - Serie mensual, top productos, rendimiento por asociación.
-- Alertas de revisión, liquidaciones pendientes, tasas faltantes y pérdidas.
+- Alertas de revisión, obligaciones vencidas, tasas faltantes y pérdidas.
 
 ### Plataforma
 - PWA instalable en Windows y Android.

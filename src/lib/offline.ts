@@ -1,5 +1,6 @@
 import { openDB, type DBSchema } from 'idb';
-import { createExpense } from './api';
+import type { PersistedClient, Persister } from '@tanstack/react-query-persist-client';
+import { createExpense, registerMovement } from './api';
 
 export interface PendingExpense {
   id?: number;
@@ -10,23 +11,76 @@ export interface PendingExpense {
   lastError?: string;
 }
 
-interface OfflineSchema extends DBSchema {
-  pending: { key: number; value: PendingExpense; indexes: { 'by-created': string } };
+export interface PendingMovement {
+  id?: number;
+  kind: 'movement';
+  payload: Parameters<typeof registerMovement>[0];
+  createdAt: string;
+  attempts: number;
+  lastError?: string;
 }
 
-const dbPromise = openDB<OfflineSchema>('invisible-partner-os', 1, {
-  upgrade(db) {
-    const store = db.createObjectStore('pending', { keyPath: 'id', autoIncrement: true });
-    store.createIndex('by-created', 'createdAt');
+export type PendingOperation = PendingExpense | PendingMovement;
+
+interface OfflineSchema extends DBSchema {
+  pending: { key: number; value: PendingOperation; indexes: { 'by-created': string } };
+  cache: { key: string; value: PersistedClient };
+}
+
+const dbPromise = openDB<OfflineSchema>('invisible-partner-os', 2, {
+  upgrade(db, oldVersion) {
+    if (oldVersion < 1) {
+      const store = db.createObjectStore('pending', { keyPath: 'id', autoIncrement: true });
+      store.createIndex('by-created', 'createdAt');
+    }
+    if (oldVersion < 2 && !db.objectStoreNames.contains('cache')) {
+      db.createObjectStore('cache');
+    }
   }
 });
 
+/**
+ * Guarda en IndexedDB las consultas ya sincronizadas para que el usuario
+ * pueda seguir leyendo información cuando pierde la conexión.
+ */
+export const queryCachePersister: Persister = {
+  persistClient: async (client) => {
+    const db = await dbPromise;
+    await db.put('cache', client, 'queries');
+  },
+  restoreClient: async () => {
+    const db = await dbPromise;
+    return db.get('cache', 'queries');
+  },
+  removeClient: async () => {
+    const db = await dbPromise;
+    await db.delete('cache', 'queries');
+  }
+};
+
 export async function enqueueExpense(payload: PendingExpense['payload']) {
   const db = await dbPromise;
-  await db.add('pending', { kind: 'expense', payload, createdAt: new Date().toISOString(), attempts: 0 });
+  const operationId = payload.operationId ?? crypto.randomUUID();
+  await db.add('pending', {
+    kind: 'expense',
+    payload: { ...payload, operationId },
+    createdAt: new Date().toISOString(),
+    attempts: 0
+  });
 }
 
-export async function listPending(): Promise<PendingExpense[]> {
+export async function enqueueMovement(payload: PendingMovement['payload']) {
+  const db = await dbPromise;
+  const operationId = payload.operationId ?? crypto.randomUUID();
+  await db.add('pending', {
+    kind: 'movement',
+    payload: { ...payload, operationId },
+    createdAt: new Date().toISOString(),
+    attempts: 0
+  });
+}
+
+export async function listPending(): Promise<PendingOperation[]> {
   const db = await dbPromise;
   return db.getAll('pending');
 }
@@ -49,7 +103,8 @@ export async function flushPending(): Promise<{ sent: number; failed: number }> 
   let failed = 0;
   for (const item of items) {
     try {
-      await createExpense(item.payload);
+      if (item.kind === 'expense') await createExpense(item.payload);
+      else await registerMovement(item.payload);
       if (item.id) await removePending(item.id);
       sent += 1;
     } catch (err) {

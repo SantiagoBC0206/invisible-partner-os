@@ -20,6 +20,13 @@ export interface Workspace {
   tax_id: string | null;
   base_currency: string;
   locale: string;
+  country?: string | null;
+  timezone?: string | null;
+  brand_color?: string | null;
+  logo_url?: string | null;
+  document_prefix?: string | null;
+  fiscal_year_start?: number | null;
+  notification_prefs?: Record<string, boolean> | null;
   created_by: string;
   created_at: string;
 }
@@ -117,7 +124,6 @@ export interface Sale {
   buyer_name: string | null;
   buyer_email: string | null;
   gross_cents: number;
-  refund_cents: number;
   currency: string;
   fee_cents: number;
   affiliate_cents: number;
@@ -127,6 +133,7 @@ export interface Sale {
   sale_date: string;
   approved_at: string | null;
   refunded_at: string | null;
+  refund_cents: number;
   review_reason: string | null;
   products?: Pick<Product, 'id' | 'name'> | null;
   partnerships?: Pick<Partnership, 'id' | 'name'> | null;
@@ -306,9 +313,20 @@ export interface FxRate {
   base_currency: string;
   quote_currency: string;
   rate: number;
-  source: 'trm' | 'bank' | 'manual' | 'hotmart';
+  source: 'trm' | 'bank' | 'manual' | 'hotmart' | 'market';
   effective_date: string;
   created_at: string;
+}
+
+export interface FxRateStatus {
+  workspace_id: string;
+  base_currency: string;
+  quote_currency: string;
+  rate: number;
+  source: FxRate['source'];
+  effective_date: string;
+  created_at: string;
+  age_days: number;
 }
 
 export interface DocumentItem {
@@ -400,4 +418,179 @@ export interface SyncRun {
   items_skipped: number;
   items_failed: number;
   error: string | null;
+}
+
+/* ------------------------------- Portfolio -------------------------------- */
+export interface Portfolio {
+  id: string;
+  workspace_id: string;
+  name: string;
+  currency: string;
+  broker: string | null;
+  notes: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface PortfolioAsset {
+  id: string;
+  workspace_id: string;
+  portfolio_id: string;
+  symbol: string;
+  name: string;
+  exchange: string | null;
+  currency: string;
+  current_price_cents: number;
+  price_updated_at: string | null;
+  price_source: string;
+  created_at: string;
+}
+
+export type PortfolioTransactionKind = 'buy' | 'sell' | 'dividend' | 'fee' | 'contribution' | 'withdrawal';
+
+export interface PortfolioTransaction {
+  id: string;
+  workspace_id: string;
+  portfolio_id: string;
+  asset_id: string | null;
+  kind: PortfolioTransactionKind;
+  quantity: number;
+  price_cents: number;
+  fee_cents: number;
+  amount_cents: number;
+  currency: string;
+  account_id: string | null;
+  ledger_entry_id: string | null;
+  traded_at: string;
+  notes: string | null;
+  external_id: string | null;
+  voided_at: string | null;
+  void_reason: string | null;
+  created_at: string;
+  portfolio_assets?: Pick<PortfolioAsset, 'symbol' | 'name'> | null;
+  portfolios?: Pick<Portfolio, 'name'> | null;
+}
+
+export interface PortfolioPosition {
+  asset_id: string;
+  workspace_id: string;
+  portfolio_id: string;
+  portfolio_name: string;
+  portfolio_currency: string;
+  symbol: string;
+  name: string;
+  exchange: string | null;
+  currency: string;
+  current_price_cents: number;
+  price_updated_at: string | null;
+  price_source: string;
+  quantity: number;
+  average_cost_cents: number;
+  invested_cents: number;
+  market_value_cents: number;
+  unrealized_cents: number;
+  realized_cents: number;
+}
+
+/* --------------------------------- Payments ------------------------------- */
+export interface Payable {
+  id: string;
+  workspace_id: string;
+  beneficiary_type: 'creator' | 'supplier' | 'third_party';
+  beneficiary_name: string;
+  creator_id: string | null;
+  description: string;
+  amount_cents: number;
+  currency: string;
+  due_date: string | null;
+  status: 'pending' | 'partial' | 'paid' | 'void';
+  paid_cents: number;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface Payment {
+  id: string;
+  workspace_id: string;
+  payable_id: string | null;
+  settlement_id: string | null;
+  source: 'payable' | 'settlement' | 'manual';
+  beneficiary_type: 'creator' | 'supplier' | 'third_party';
+  beneficiary_name: string;
+  amount_cents: number;
+  currency: string;
+  account_id: string | null;
+  paid_at: string;
+  method: string;
+  reference: string | null;
+  notes: string | null;
+  status: 'posted' | 'void';
+  ledger_entry_id: string | null;
+  created_at: string;
+  financial_accounts?: Pick<FinancialAccount, 'name'> | null;
+}
+
+export interface PaymentObligation {
+  obligation_id: string;
+  workspace_id: string;
+  source: 'payable' | 'settlement';
+  beneficiary_type: 'creator' | 'supplier' | 'third_party';
+  beneficiary_name: string;
+  description: string;
+  pending_cents: number;
+  amount_cents: number;
+  paid_cents: number;
+  currency: string;
+  due_date: string | null;
+  status: string;
+  settlement_id: string | null;
+}
+
+/* ------------------------------ Hotmart / AI ------------------------------ */
+export interface HotmartConnection {
+  id: string;
+  label: string;
+  client_id_masked: string;
+  status: 'connected' | 'error' | 'disabled';
+  last_sync_at: string | null;
+  last_error: string | null;
+  created_at: string;
+}
+
+export interface AssistantThread {
+  id: string;
+  workspace_id: string;
+  user_id: string;
+  title: string;
+  context: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AssistantMessage {
+  id: string;
+  thread_id: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  data: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AssistantAction {
+  id: string;
+  action: string;
+  params: Record<string, unknown>;
+  summary: string;
+  status: 'pending' | 'executed' | 'cancelled' | 'failed';
+  result: Record<string, unknown> | null;
+  created_at: string;
+  executed_at: string | null;
+}
+
+export interface AiStatus {
+  configured: boolean;
+  provider: string;
+  endpoint: string;
+  model: string;
+  updated_at: string | null;
 }

@@ -1,11 +1,13 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { AlertTriangle, Database } from 'lucide-react';
 import { queryClient } from '@/lib/queryClient';
+import { queryCachePersister } from '@/lib/offline';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { ToastProvider, Spinner } from '@/components/ui';
 import { AuthProvider, useAuth } from '@/features/auth/AuthProvider';
 import { WorkspaceProvider } from '@/features/auth/WorkspaceProvider';
+import { ThemeProvider } from '@/lib/theme';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { ForgotPasswordPage, ResetPasswordPage } from '@/features/auth/ResetPasswordPage';
 import { MfaGate } from '@/features/auth/MfaGate';
@@ -13,8 +15,8 @@ import { AppShell } from '@/components/layout';
 import { DashboardPage } from '@/features/dashboard/DashboardPage';
 import { SalesPage } from '@/features/sales/SalesPage';
 import { FinancePage } from '@/features/finance/FinancePage';
-import { SettlementsPage } from '@/features/settlements/SettlementsPage';
-import { SettlementDetailPage } from '@/features/settlements/SettlementDetailPage';
+import { InvestmentsPage } from '@/features/investments/InvestmentsPage';
+import { PaymentsPage } from '@/features/payments/PaymentsPage';
 import { CreatorsPage } from '@/features/creators/CreatorsPage';
 import { CreatorDetailPage } from '@/features/creators/CreatorDetailPage';
 import { PartnershipsPage } from '@/features/partnerships/PartnershipsPage';
@@ -72,35 +74,46 @@ export function App() {
   if (!isSupabaseConfigured) return <SetupNotice />;
 
   return (
-    <QueryClientProvider client={queryClient}>
+    <PersistQueryClientProvider
+      client={queryClient}
+      persistOptions={{
+        persister: queryCachePersister,
+        maxAge: 24 * 60 * 60 * 1000,
+        buster: 'ipo-2.0'
+      }}
+    >
       <ToastProvider>
-        <AuthProvider>
-          <BrowserRouter basename={basename}>
-            <Routes>
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/recuperar" element={<ForgotPasswordPage />} />
-              <Route path="/restablecer" element={<ResetPasswordPage />} />
-              <Route element={<Protected />}>
-                <Route index element={<DashboardPage />} />
-                <Route path="/ventas" element={<SalesPage />} />
-                <Route path="/finanzas" element={<FinancePage />} />
-                <Route path="/liquidaciones" element={<SettlementsPage />} />
-                <Route path="/liquidaciones/:id" element={<SettlementDetailPage />} />
-                <Route path="/creadores" element={<CreatorsPage />} />
-                <Route path="/creadores/:id" element={<CreatorDetailPage />} />
-                <Route path="/asociaciones" element={<PartnershipsPage />} />
-                <Route path="/asociaciones/:id" element={<PartnershipDetailPage />} />
-                <Route path="/productos" element={<ProductsPage />} />
-                <Route path="/divisas" element={<CurrencyPage />} />
-                <Route path="/documentos" element={<DocumentsPage />} />
-                <Route path="/documentos/:id/imprimir" element={<DocumentPrintPage />} />
-                <Route path="/configuracion" element={<SettingsPage />} />
-              </Route>
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </BrowserRouter>
-        </AuthProvider>
+        <ThemeProvider>
+          <AuthProvider>
+            <BrowserRouter basename={basename}>
+              <Routes>
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/recuperar" element={<ForgotPasswordPage />} />
+                <Route path="/restablecer" element={<ResetPasswordPage />} />
+                <Route element={<Protected />}>
+                  <Route index element={<DashboardPage />} />
+                  <Route path="/ventas" element={<SalesPage />} />
+                  <Route path="/finanzas" element={<FinancePage />} />
+                  <Route path="/inversiones" element={<InvestmentsPage />} />
+                  <Route path="/pagos" element={<PaymentsPage />} />
+                  <Route path="/liquidaciones" element={<Navigate to="/pagos" replace />} />
+                  <Route path="/liquidaciones/:id" element={<Navigate to="/pagos" replace />} />
+                  <Route path="/creadores" element={<CreatorsPage />} />
+                  <Route path="/creadores/:id" element={<CreatorDetailPage />} />
+                  <Route path="/asociaciones" element={<PartnershipsPage />} />
+                  <Route path="/asociaciones/:id" element={<PartnershipDetailPage />} />
+                  <Route path="/productos" element={<ProductsPage />} />
+                  <Route path="/divisas" element={<CurrencyPage />} />
+                  <Route path="/documentos" element={<DocumentsPage />} />
+                  <Route path="/documentos/:id/imprimir" element={<DocumentPrintPage />} />
+                  <Route path="/configuracion" element={<SettingsPage />} />
+                </Route>
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </BrowserRouter>
+          </AuthProvider>
+        </ThemeProvider>
       </ToastProvider>
-    </QueryClientProvider>
+    </PersistQueryClientProvider>
   );
 }

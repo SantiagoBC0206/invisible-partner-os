@@ -5,7 +5,8 @@ const TABLES = [
   'workspaces', 'workspace_members', 'creators', 'partnerships', 'partnership_versions',
   'products', 'sales', 'expenses', 'financial_accounts', 'ledger_entries',
   'settlements', 'settlement_lines', 'fx_rates', 'documents', 'audit_log',
-  'app_settings', 'expense_categories'
+  'app_settings', 'expense_categories', 'portfolios', 'portfolio_assets',
+  'portfolio_transactions', 'payables', 'payments'
 ] as const;
 
 const PAGE_SIZE = 1000;
@@ -41,7 +42,7 @@ async function readPagedRows(
   return rows;
 }
 
-/** settlement_lines has no workspace_id column; its tenant is inherited through settlements. */
+/** settlement_lines inherits its tenant through settlements, not workspace_id. */
 async function readSettlementLines(
   admin: ReturnType<typeof adminClient>,
   workspaceId: string
@@ -49,8 +50,6 @@ async function readSettlementLines(
   const settlementIds: string[] = [];
   let settlementFrom = 0;
 
-  // Read every settlement ID for this workspace without relying on a nonexistent
-  // settlement_lines.workspace_id column or changing the production schema.
   while (true) {
     const { data, error } = await admin
       .from('settlements')

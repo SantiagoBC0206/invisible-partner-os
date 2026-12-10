@@ -1,7 +1,19 @@
+const denoEnv = (globalThis as typeof globalThis & {
+  Deno?: { env: { get(name: string): string | undefined } };
+}).Deno?.env;
+
+const configuredOrigin = (
+  denoEnv?.get('ALLOWED_ORIGINS')?.split(',')[0]?.trim()
+  || denoEnv?.get('APP_URL')?.trim()
+  || '*'
+).replace(/\/+$/, '');
+
 export const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin': configuredOrigin,
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-hotmart-hottok',
-  'Access-Control-Allow-Methods': 'POST, GET, OPTIONS'
+  'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
+  'Access-Control-Max-Age': '86400',
+  'Vary': 'Origin'
 };
 
 export function json(body: unknown, status = 200, extra: Record<string, string> = {}) {

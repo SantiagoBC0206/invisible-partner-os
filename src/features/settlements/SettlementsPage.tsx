@@ -50,7 +50,7 @@ export function SettlementsPage() {
         actions={canWrite && <Button size="sm" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => setModalOpen(true)}>Nueva liquidación</Button>}
       />
 
-      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-ink-200 bg-white px-4 py-3">
+      <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-ink-200 bg-surface px-4 py-3">
         <HandCoins className="h-4 w-4 text-brand-600" />
         <span className="text-xs text-ink-500">Pendiente de pago a creadores</span>
         {pendingByCurrency.length === 0 ? (

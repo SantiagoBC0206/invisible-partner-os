@@ -1,23 +1,27 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, Handshake, Plus, Search } from 'lucide-react';
+import { ArrowUpRight, Handshake, Plus, Search, Trash2 } from 'lucide-react';
 import {
-  Badge, Button, Card, EmptyState, ErrorBlock, Field, Input, LoadingBlock, Modal, PageHeader,
+  Badge, Button, Card, ConfirmDialog, EmptyState, ErrorBlock, Field, Input, LoadingBlock, Modal, PageHeader,
   Select, StatusBadge, Table, Td, Textarea, Th, useToast
 } from '@/components/ui';
 import { useWorkspace } from '@/features/auth/WorkspaceProvider';
-import { addPartnershipVersion, fetchCreators, fetchPartnerships, savePartnership } from '@/lib/api';
+import { addPartnershipVersion, fetchCreators, fetchPartnerships, safeDelete, savePartnership } from '@/lib/api';
 import { centsToInput, formatDate, formatMoney, formatPctFromBps, parseAmountToCents, todayISO } from '@/lib/format';
 import type { Creator, Partnership, PartnershipStatus } from '@/types/models';
 
 export function PartnershipsPage() {
-  const { workspaceId, canWrite } = useWorkspace();
+  const { workspaceId, canWrite, isAdmin } = useWorkspace();
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<'all' | PartnershipStatus>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Partnership | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Partnership | null>(null);
+  const [deleteReason, setDeleteReason] = useState('Asociación registrada por error');
+  const [deleting, setDeleting] = useState(false);
 
   const partnerships = useQuery({ queryKey: ['partnerships', workspaceId], queryFn: () => fetchPartnerships(workspaceId) });
   const creators = useQuery({ queryKey: ['creators', workspaceId], queryFn: () => fetchCreators(workspaceId) });
@@ -93,9 +97,16 @@ export function PartnershipsPage() {
                   <Td className="text-xs text-ink-500">{formatDate(partnership.start_date)}</Td>
                   <Td><StatusBadge status={partnership.status} /></Td>
                   <Td className="text-right">
-                    <Link to={`/asociaciones/${partnership.id}`} className="inline-flex rounded p-1.5 text-ink-300 hover:bg-ink-100 hover:text-ink-700">
-                      <ArrowUpRight className="h-3.5 w-3.5" />
-                    </Link>
+                    <div className="flex items-center justify-end gap-1">
+                      <Link to={`/asociaciones/${partnership.id}`} className="inline-flex rounded p-1.5 text-ink-300 hover:bg-ink-100 hover:text-ink-700">
+                        <ArrowUpRight className="h-3.5 w-3.5" />
+                      </Link>
+                      {isAdmin && (
+                        <button onClick={() => setDeleteTarget(partnership)} className="rounded-lg p-1.5 text-ink-400 hover:bg-red-50 hover:text-red-600" title="Eliminar o finalizar asociación">
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </Td>
                 </tr>
               ))}
@@ -117,6 +128,37 @@ export function PartnershipsPage() {
           }}
         />
       )}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Eliminar o finalizar asociación"
+        message={(
+          <div className="mt-2 space-y-2">
+            <p>
+              {deleteTarget?.name}. Si tiene ventas, gastos, liquidaciones o historial financiero, se finalizará y conservará la trazabilidad.
+              Si no tiene dependencias, se eliminará físicamente.
+            </p>
+            <Input value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} placeholder="Motivo" />
+          </div>
+        )}
+        confirmLabel="Eliminar / finalizar"
+        loading={deleting}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          setDeleting(true);
+          try {
+            const result = await safeDelete(workspaceId, 'partnership', deleteTarget.id, deleteReason);
+            toast.success(result.message);
+            setDeleteTarget(null);
+            void queryClient.invalidateQueries({ queryKey: ['partnerships'] });
+            void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'No se pudo eliminar');
+          } finally {
+            setDeleting(false);
+          }
+        }}
+      />
     </div>
   );
 }

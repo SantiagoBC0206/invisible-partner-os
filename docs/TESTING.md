@@ -17,6 +17,16 @@ npm test
 
 ## Integración financiera (recomendada)
 
+Validación automatizada local:
+
+```bash
+npm run db:validate
+```
+
+Incluye instalación completa, flujos funcionales, anulación/reverso de ventas,
+resync, reembolsos por mes, pago y repago de liquidaciones, idempotencia offline,
+invitaciones preautorizadas, auditoría y RLS con claims JWT.
+
 Ejecutar contra Supabase local:
 
 1. Crear workspace y tasa USD→COP.
@@ -63,6 +73,11 @@ Cubre:
 - [ ] Dashboard en móvil.
 - [ ] PWA instalada en Android y Windows.
 - [ ] Gasto sin conexión y sincronización posterior.
+- [ ] Reintento de gasto offline sin duplicado.
+- [ ] Anulación de venta con reverso y resync sin resurrección.
+- [ ] Pago de liquidación, anulación y repago.
+- [ ] Reembolsos parciales en dos meses distintos.
+- [ ] Invitación de correo nuevo y de cuenta existente.
 - [ ] Respaldo descargado, verificado y restaurado.
 - [ ] 2FA: activar, cerrar sesión, volver a entrar y verificar que exige código.
 - [ ] Hito de fondos: marcar una venta como recibida en banco.
@@ -71,7 +86,7 @@ Cubre:
 
 No se incluyen datos reales. En un espacio vacío, usa
 **Configuración → Datos de demostración**. Carga 2 creadores, 2 asociaciones,
-4 productos, 60 ventas, 3 gastos y una liquidación pagada. El instalador
+4 productos, 60 ventas, 3 gastos y un pago histórico de demostración. El instalador
 `supabase/install.sql` incluye la función `seed_demo_data`.
 
 ## Cobertura mínima

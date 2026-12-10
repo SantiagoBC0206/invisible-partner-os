@@ -9,7 +9,7 @@
 ```bash
 npx supabase login
 npx supabase link --project-ref <PROJECT_REF>
-npx supabase db push --remote
+npx supabase db push
 ```
 
 4. Verifica en **Authentication → Providers** que Email esté habilitado.

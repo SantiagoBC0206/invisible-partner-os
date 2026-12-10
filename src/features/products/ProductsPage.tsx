@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Package, Plus, Search } from 'lucide-react';
+import { Package, Plus, Search, Trash2 } from 'lucide-react';
 import {
-  Badge, Button, Card, EmptyState, ErrorBlock, Field, Input, LoadingBlock, Modal, PageHeader,
+  Badge, Button, Card, ConfirmDialog, EmptyState, ErrorBlock, Field, Input, LoadingBlock, Modal, PageHeader,
   Select, StatusBadge, Table, Td, Th, useToast
 } from '@/components/ui';
 import { useWorkspace } from '@/features/auth/WorkspaceProvider';
-import { fetchPartnerships, fetchProducts, saveProduct } from '@/lib/api';
+import { fetchPartnerships, fetchProducts, safeDelete, saveProduct } from '@/lib/api';
 import { centsToInput, formatMoney, formatPctFromBps, parseAmountToCents } from '@/lib/format';
 import type { Partnership, Product, ProductKind, ProductStatus } from '@/types/models';
 
@@ -15,11 +15,15 @@ const KIND_LABEL: Record<ProductKind, string> = {
 };
 
 export function ProductsPage() {
-  const { workspaceId, canWrite } = useWorkspace();
+  const { workspaceId, canWrite, isAdmin } = useWorkspace();
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+  const [deleteReason, setDeleteReason] = useState('Producto registrado por error');
+  const [deleting, setDeleting] = useState(false);
 
   const products = useQuery({ queryKey: ['products', workspaceId], queryFn: () => fetchProducts(workspaceId) });
   const partnerships = useQuery({ queryKey: ['partnerships', workspaceId], queryFn: () => fetchPartnerships(workspaceId) });
@@ -80,7 +84,14 @@ export function ProductsPage() {
                   </Td>
                   <Td><StatusBadge status={product.status} /></Td>
                   <Td className="text-right">
-                    {canWrite && <Button size="sm" variant="ghost" onClick={() => { setEditing(product); setModalOpen(true); }}>Editar</Button>}
+                    <div className="flex justify-end gap-1">
+                      {canWrite && <Button size="sm" variant="ghost" onClick={() => { setEditing(product); setModalOpen(true); }}>Editar</Button>}
+                      {isAdmin && (
+                        <button onClick={() => setDeleteTarget(product)} className="rounded-lg p-1.5 text-ink-400 hover:bg-red-50 hover:text-red-600" title="Eliminar o retirar producto">
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </Td>
                 </tr>
               ))}
@@ -102,6 +113,37 @@ export function ProductsPage() {
           }}
         />
       )}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Eliminar o retirar producto"
+        message={(
+          <div className="mt-2 space-y-2">
+            <p>
+              {deleteTarget?.name}. Si tiene ventas asociadas, se retirará y conservará el historial.
+              Si no tiene operaciones, se eliminará físicamente.
+            </p>
+            <Input value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} placeholder="Motivo" />
+          </div>
+        )}
+        confirmLabel="Eliminar / retirar"
+        loading={deleting}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          setDeleting(true);
+          try {
+            const result = await safeDelete(workspaceId, 'product', deleteTarget.id, deleteReason);
+            toast.success(result.message);
+            setDeleteTarget(null);
+            void queryClient.invalidateQueries({ queryKey: ['products'] });
+            void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'No se pudo eliminar');
+          } finally {
+            setDeleting(false);
+          }
+        }}
+      />
     </div>
   );
 }

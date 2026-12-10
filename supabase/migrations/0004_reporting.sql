@@ -60,7 +60,7 @@ begin
 
   for r in
     select s.gross_cents, s.fee_cents + s.affiliate_cents as fees, s.currency,
-           s.approved_at, s.refunded_at
+           s.approved_at, s.refunded_at, coalesce(s.refund_cents, 0) as refund_cents
     from sales s
     where s.workspace_id = p_workspace and s.status <> 'canceled'
       and ((s.approved_at >= p_from and s.approved_at < (p_to + 1))
@@ -71,9 +71,11 @@ begin
       v_fees := v_fees + convert_cents(p_workspace, r.fees, r.currency, v_base, r.approved_at::date);
       v_sales_count := v_sales_count + 1;
     end if;
-    if r.refunded_at >= p_from and r.refunded_at < (p_to + 1) then
-      v_refunds := v_refunds + convert_cents(p_workspace, r.gross_cents, r.currency, v_base, r.refunded_at::date);
-      v_fees := v_fees - convert_cents(p_workspace, r.fees, r.currency, v_base, r.refunded_at::date);
+    if r.refunded_at >= p_from and r.refunded_at < (p_to + 1) and r.refund_cents > 0 then
+      v_refunds := v_refunds + convert_cents(p_workspace, r.refund_cents, r.currency, v_base, r.refunded_at::date);
+      if r.refund_cents >= r.gross_cents then
+        v_fees := v_fees - convert_cents(p_workspace, r.fees, r.currency, v_base, r.refunded_at::date);
+      end if;
     end if;
   end loop;
   v_net := v_gross - v_refunds - v_fees;
@@ -145,11 +147,18 @@ begin
       m_net := m_net + convert_cents(p_workspace, r.gross_cents - r.fees, r.currency, v_base, r.approved_at::date);
     end loop;
     for r in
-      select s.gross_cents, s.fee_cents + s.affiliate_cents as fees, s.currency, s.refunded_at
+      select s.gross_cents, s.fee_cents + s.affiliate_cents as fees, s.currency,
+             s.refunded_at, coalesce(s.refund_cents, 0) as refund_cents
       from sales s where s.workspace_id = p_workspace
         and s.refunded_at >= v_month and s.refunded_at < (v_month + interval '1 month')
     loop
-      m_net := m_net - convert_cents(p_workspace, r.gross_cents - r.fees, r.currency, v_base, r.refunded_at::date);
+      if r.refund_cents > 0 then
+        m_net := m_net - convert_cents(
+          p_workspace,
+          r.refund_cents - case when r.refund_cents >= r.gross_cents then r.fees else 0 end,
+          r.currency, v_base, r.refunded_at::date
+        );
+      end if;
     end loop;
     for r in
       select e.amount_cents, e.currency, e.incurred_at from expenses e
@@ -174,20 +183,21 @@ begin
 
   select coalesce(jsonb_agg(t), '[]'::jsonb) into v_top_products from (
     select p.id, p.name,
-      sum(convert_cents(p_workspace, s.net_cents, s.currency, v_base, s.approved_at::date))::bigint as net_cents,
+      sum(convert_cents(p_workspace, s.net_cents - s.refund_cents, s.currency, v_base, s.approved_at::date))::bigint as net_cents,
       count(*)::int as sales_count
     from sales s join products p on p.id = s.product_id
-    where s.workspace_id = p_workspace and s.status = 'approved'
+    where s.workspace_id = p_workspace
+      and s.status in ('approved','partially_refunded','refunded','chargeback')
       and s.approved_at >= p_from and s.approved_at < (p_to + 1)
     group by p.id, p.name
-    order by sum(convert_cents(p_workspace, s.net_cents, s.currency, v_base, s.approved_at::date)) desc
+    order by sum(convert_cents(p_workspace, s.net_cents - s.refund_cents, s.currency, v_base, s.approved_at::date)) desc
     limit 5
   ) t;
 
   select coalesce(jsonb_agg(t), '[]'::jsonb) into v_partnerships from (
     select pa.id, pa.name, c.name as creator_name, pa.currency,
-      coalesce(sum(case when s.status = 'approved'
-        then convert_cents(p_workspace, s.net_cents, s.currency, pa.currency, s.approved_at::date)
+      coalesce(sum(case when s.status in ('approved','partially_refunded','refunded','chargeback')
+        then convert_cents(p_workspace, s.net_cents - s.refund_cents, s.currency, pa.currency, s.approved_at::date)
         else 0 end), 0)::bigint as net_cents,
       count(s.id)::int as sales_count,
       pa.operator_share_bps, pa.creator_share_bps
@@ -196,8 +206,8 @@ begin
     left join sales s on s.partnership_id = pa.id and s.approved_at >= p_from and s.approved_at < (p_to + 1)
     where pa.workspace_id = p_workspace
     group by pa.id, pa.name, c.name, pa.currency, pa.operator_share_bps, pa.creator_share_bps
-    order by coalesce(sum(case when s.status = 'approved'
-      then convert_cents(p_workspace, s.net_cents, s.currency, pa.currency, s.approved_at::date)
+    order by coalesce(sum(case when s.status in ('approved','partially_refunded','refunded','chargeback')
+      then convert_cents(p_workspace, s.net_cents - s.refund_cents, s.currency, pa.currency, s.approved_at::date)
       else 0 end), 0) desc
   ) t;
 

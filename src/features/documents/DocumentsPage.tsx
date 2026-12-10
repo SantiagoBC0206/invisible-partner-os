@@ -3,11 +3,11 @@ import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, Plus, Printer, Trash2 } from 'lucide-react';
 import {
-  Badge, Button, Card, EmptyState, ErrorBlock, Field, Input, LoadingBlock, Modal, PageHeader,
+  Badge, Button, Card, ConfirmDialog, EmptyState, ErrorBlock, Field, Input, LoadingBlock, Modal, PageHeader,
   Select, StatusBadge, Table, Td, Textarea, Th, useToast
 } from '@/components/ui';
 import { useWorkspace } from '@/features/auth/WorkspaceProvider';
-import { fetchDocuments, saveDocument } from '@/lib/api';
+import { fetchDocuments, safeDelete, saveDocument } from '@/lib/api';
 import { formatDate, formatMoney, parseAmountToCents, todayISO } from '@/lib/format';
 import type { DocumentItem, DocumentKind } from '@/types/models';
 
@@ -19,8 +19,12 @@ const KIND_LABEL: Record<DocumentKind, string> = {
 export function DocumentsPage() {
   const { workspaceId, canWrite } = useWorkspace();
   const queryClient = useQueryClient();
+  const toast = useToast();
   const [kind, setKind] = useState<'all' | DocumentKind>('all');
   const [modalOpen, setModalOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; number: string } | null>(null);
+  const [deleteReason, setDeleteReason] = useState('Documento creado por error');
+  const [deleting, setDeleting] = useState(false);
 
   const documents = useQuery({ queryKey: ['documents', workspaceId], queryFn: () => fetchDocuments(workspaceId) });
 
@@ -81,6 +85,11 @@ export function DocumentsPage() {
                           Marcar pagado
                         </button>
                       )}
+                      {canWrite && (
+                        <button onClick={() => setDeleteTarget({ id: doc.id, number: doc.number ?? 'Documento' })} className="rounded p-1.5 text-ink-300 hover:bg-red-50 hover:text-red-600" title="Anular o eliminar documento">
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   </Td>
                 </tr>
@@ -100,6 +109,31 @@ export function DocumentsPage() {
           }}
         />
       )}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Anular o eliminar documento"
+        message={(
+          <div className="mt-2 space-y-2">
+            <p>{deleteTarget?.number}. Si es un borrador, se elimina. Si ya fue emitido, se anula y se conserva en el historial.</p>
+            <Input value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} placeholder="Motivo" />
+          </div>
+        )}
+        confirmLabel="Anular / eliminar"
+        loading={deleting}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          setDeleting(true);
+          try {
+            const result = await safeDelete(workspaceId, 'document', deleteTarget.id, deleteReason);
+            toast.success(result.message);
+            setDeleteTarget(null);
+            void queryClient.invalidateQueries({ queryKey: ['documents'] });
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'No se pudo anular');
+          } finally { setDeleting(false); }
+        }}
+      />
     </div>
   );
 }
